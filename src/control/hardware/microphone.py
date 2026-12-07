@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import ctypes
+import fcntl
 import logging
 import math
+import os
 import struct
 import threading
 import time
 import wave
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,17 +20,13 @@ from typing import Literal
 
 import numpy as np
 import sounddevice as sd
-import usb.core
-import usb.util
 
-USB_VENDOR_ID: int = 0x2886
-USB_PRODUCT_ID: int = 0x0018
+DEFAULT_DEVICE_PATH: str = "/dev/respeaker"
 USB_TIMEOUT_MS: int = 8000
 SAMPLE_RATE_HZ: int = 16000
 CHANNEL_COUNT: int = 6
 PROCESSED_CHANNEL: int = 0
 RAW_MIC_CHANNELS: tuple[int, ...] = (1, 2, 3, 4)
-PLAYBACK_CHANNEL: int = 5
 SAMPLE_DTYPE: str = "int16"
 SAMPLE_WIDTH_BYTES: int = 2
 FULL_SCALE: float = 32768.0
@@ -35,8 +34,9 @@ MIN_DBFS: float = -120.0
 LED_COUNT: int = 12
 MAX_LED_BRIGHTNESS: int = 31
 
-_REQUEST_TYPE_OUT: int = usb.util.CTRL_OUT | usb.util.CTRL_TYPE_VENDOR | usb.util.CTRL_RECIPIENT_DEVICE
-_REQUEST_TYPE_IN: int = usb.util.CTRL_IN | usb.util.CTRL_TYPE_VENDOR | usb.util.CTRL_RECIPIENT_DEVICE
+# bmRequestType: direction bit 7, vendor type 0x40, device recipient 0x00.
+_REQUEST_TYPE_OUT: int = 0x40
+_REQUEST_TYPE_IN: int = 0xC0
 _VENDOR_REQUEST: int = 0
 
 _TUNING_READ_FLAG: int = 0x80
@@ -214,33 +214,54 @@ def _start_or_close(stream: sd.InputStream) -> None:
 # --- USB control (shared by tuning and LED ring) -----------------------------
 
 
-class ReSpeakerUsbDevice:
-    """Owns the single USB handle and serializes control transfers from tuning and LED ring."""
+class _UsbControlTransfer(ctypes.Structure):
+    """``struct usbdevfs_ctrltransfer`` from ``<linux/usbdevice_fs.h>``."""
 
-    def __init__(self, vendor_id: int = USB_VENDOR_ID, product_id: int = USB_PRODUCT_ID, timeout_ms: int = USB_TIMEOUT_MS) -> None:
-        """Store USB ids and create the access lock."""
-        self._vendor_id: int = vendor_id
-        self._product_id: int = product_id
+    _fields_ = [
+        ("request_type", ctypes.c_uint8),
+        ("request", ctypes.c_uint8),
+        ("value", ctypes.c_uint16),
+        ("index", ctypes.c_uint16),
+        ("length", ctypes.c_uint16),
+        ("timeout_ms", ctypes.c_uint32),
+        ("data", ctypes.c_void_p),
+    ]
+
+
+# _IOWR('U', 0, struct usbdevfs_ctrltransfer) in the generic Linux ioctl encoding (x86, ARM).
+_USBDEVFS_CONTROL: int = (3 << 30) | (ctypes.sizeof(_UsbControlTransfer) << 16) | (ord("U") << 8)
+
+
+class ReSpeakerUsbDevice:
+    """Owns the usbfs device node and serializes control transfers from tuning and LED ring.
+
+    Only the given node is opened; no USB bus enumeration takes place, so a container needs
+    nothing but this one device.
+    """
+
+    def __init__(self, device_path: str | Path = DEFAULT_DEVICE_PATH, timeout_ms: int = USB_TIMEOUT_MS) -> None:
+        """Store the usbfs node path (e.g. the udev symlink ``/dev/respeaker``) and create the access lock."""
+        self._device_path: Path = Path(device_path)
         self._timeout_ms: int = timeout_ms
         self._lock: threading.Lock = threading.Lock()
-        self._device: usb.core.Device | None = None
+        self._fd: int | None = None
 
     def open(self) -> None:
-        """Find the device via pyusb; does nothing if it is already open.
+        """Open the device node; does nothing if it is already open.
 
         Raises:
-            DeviceNotFoundError: If the array is not connected or no libusb backend is installed.
+            DeviceNotFoundError: If the node does not exist or is not readable and writable.
         """
         with self._lock:
-            if self._device is None:
-                self._device = _find_usb_device(self._vendor_id, self._product_id)
+            if self._fd is None:
+                self._fd = _open_usb_node(self._device_path)
 
     def close(self) -> None:
-        """Release the USB handle; does nothing if it is not open."""
+        """Close the device node; does nothing if it is not open."""
         with self._lock:
-            if self._device is not None:
-                usb.util.dispose_resources(self._device)
-                self._device = None
+            fd, self._fd = self._fd, None
+            if fd is not None:
+                os.close(fd)
 
     def control_read(self, request: int, value: int, index: int, length: int) -> bytes:
         """Perform a locked vendor control IN transfer.
@@ -257,8 +278,10 @@ class ReSpeakerUsbDevice:
         Raises:
             MicrophoneError: If the device is not open or the transfer fails.
         """
-        with self._locked_device() as device:
-            return bytes(device.ctrl_transfer(_REQUEST_TYPE_IN, request, value, index, length, self._timeout_ms))
+        buffer = ctypes.create_string_buffer(length)
+        with self._locked_fd() as fd:
+            transferred = _control_transfer(fd, _REQUEST_TYPE_IN, request, value, index, buffer, self._timeout_ms)
+        return buffer.raw[:transferred]
 
     def control_write(self, request: int, value: int, index: int, data: bytes) -> None:
         """Perform a locked vendor control OUT transfer.
@@ -272,28 +295,34 @@ class ReSpeakerUsbDevice:
         Raises:
             MicrophoneError: If the device is not open or the transfer fails.
         """
-        with self._locked_device() as device:
-            device.ctrl_transfer(_REQUEST_TYPE_OUT, request, value, index, data, self._timeout_ms)
+        buffer = ctypes.create_string_buffer(data, len(data))
+        with self._locked_fd() as fd:
+            _control_transfer(fd, _REQUEST_TYPE_OUT, request, value, index, buffer, self._timeout_ms)
 
     @contextmanager
-    def _locked_device(self) -> Iterator[usb.core.Device]:
+    def _locked_fd(self) -> Generator[int]:
         with self._lock:
-            if self._device is None:
+            if self._fd is None:
                 raise MicrophoneError("ReSpeaker USB device is not open.")
             try:
-                yield self._device
-            except usb.core.USBError as error:
+                yield self._fd
+            except OSError as error:
                 raise MicrophoneError(f"USB control transfer failed: {error}") from error
 
 
-def _find_usb_device(vendor_id: int, product_id: int) -> usb.core.Device:
+def _open_usb_node(path: Path) -> int:
+    # usbfs rejects ioctls on nodes opened without write access.
     try:
-        device = usb.core.find(idVendor=vendor_id, idProduct=product_id)
-    except usb.core.NoBackendError as error:
-        raise DeviceNotFoundError("No libusb backend available.") from error
-    if device is None:
-        raise DeviceNotFoundError(f"ReSpeaker USB device {vendor_id:04x}:{product_id:04x} not found.")
-    return device
+        return os.open(path, os.O_RDWR)
+    except OSError as error:
+        raise DeviceNotFoundError(f"Cannot open ReSpeaker USB device node {path}: {error}") from error
+
+
+def _control_transfer(
+    fd: int, request_type: int, request: int, value: int, index: int, buffer: ctypes.Array[ctypes.c_char], timeout_ms: int
+) -> int:
+    transfer = _UsbControlTransfer(request_type, request, value, index, ctypes.sizeof(buffer), timeout_ms, ctypes.addressof(buffer))
+    return fcntl.ioctl(fd, _USBDEVFS_CONTROL, transfer)
 
 
 @dataclass(frozen=True)
@@ -1081,6 +1110,17 @@ class Microphone:
         # Raw channels avoid the AGC applied to the processed channel.
         audio = self._recorder.record(duration_s)
         return compute_rms_dbfs(audio[:, list(RAW_MIC_CHANNELS)])
+
+    def get_peak_volume_dbfs(self, duration_s: float = 0.5) -> float:
+        """Measure the peak level of the raw mics over ``duration_s`` seconds.
+
+        Raises:
+            MicrophoneError: If the microphone is not open or is streaming.
+        """
+        self._ensure_ready_to_record()
+        # Raw channels avoid the AGC applied to the processed channel.
+        audio = self._recorder.record(duration_s)
+        return compute_peak_dbfs(audio[:, list(RAW_MIC_CHANNELS)])
 
     def is_voice_active(self) -> bool:
         """Return whether the on-chip VAD currently detects voice."""
