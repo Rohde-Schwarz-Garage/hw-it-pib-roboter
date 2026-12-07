@@ -21,8 +21,8 @@ Hardware:
     Switching on or off takes about 2-4 s, longer while the device is faulting.
     Shutdown stops the pipeline and waits for its host workers before returning.
     Enable DEBUG logging for this module to trace shutdown on a slow USB connection.
-    Changing a setting while the camera is on restarts the pipeline, which takes
-    the same time; settings cannot be changed during a recording. If the camera
+    Changing a setting while the camera is on restarts the pipeline and retries
+    briefly if the USB camera is not yet available. Settings cannot be changed during a recording. If the camera
     cannot restart with new settings, the previous settings are restored.
     The defaults (720p, 30 fps, JPEG quality 80) are chosen for continuous
     operation: they keep the ISP and both on-device encoders well below their
@@ -123,6 +123,8 @@ MAX_KEYFRAME_INTERVAL: int = 600
 SNAPSHOT_TIMEOUT_S: float = 2.0
 POLL_INTERVAL_S: float = 0.005
 JOIN_TIMEOUT_S: float = 2.0
+USB_RESTART_TIMEOUT_S: float = 5.0
+USB_RESTART_POLL_S: float = 0.25
 RECORDING_QUEUE_SIZE: int = 60
 PRIVATE_FILE_MODE: int = 0o600
 PHOTO_PREFIX: str = "photo"
@@ -313,7 +315,7 @@ def _find_usb_device(device_id: str | None) -> dai.DeviceInfo:
     usb_devices = [info for info in dai.Device.getAllAvailableDevices() if info.protocol == dai.XLinkProtocol.X_LINK_USB_VSC]
     matches = [info for info in usb_devices if device_id in (None, info.getDeviceId())]
     if not matches:
-        wanted = "any USB camera" if device_id is None else f"USB camera {device_id}"
+        wanted = "USB camera" if device_id is None else f"USB camera {device_id}"
         msg = f"Found no {wanted}; it may be unplugged or in use by another process"
         raise CameraUnavailableError(msg)
     return matches[0]
@@ -885,12 +887,28 @@ class Camera:
     def _restart_or_roll_back(self, previous: CameraConfig) -> None:
         """Start with the new settings; on any failure restore ``previous``, try to start with it and re-raise."""
         try:
-            self._start()
+            self._restart_when_available()
         except Exception:
             self._config = previous
-            with suppress(Exception):
-                self._start()
+            try:
+                self._restart_when_available()
+            except Exception:
+                _LOGGER.exception("Could not restart camera with its previous settings")
             raise
+
+    def _restart_when_available(self) -> None:
+        """Allow the USB device time to reappear after closing it for a configuration change."""
+        deadline = monotonic() + USB_RESTART_TIMEOUT_S
+        while True:
+            try:
+                self._start()
+                return
+            except CameraUnavailableError:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise
+                _LOGGER.debug("USB camera unavailable after restart; retrying discovery")
+                sleep(min(USB_RESTART_POLL_S, remaining))
 
     def _start(self) -> None:
         """Open the device and start the recorder thread; the caller holds ``_command_lock``."""
@@ -994,9 +1012,11 @@ class Camera:
             self._keep_failure(_recording_failure(recording, cause))
         return recording
 
-    def _fail_current_recording(self, cause: BaseException, only: _Recording | None = None) -> None:
-        """Fail the running recording, or only ``only`` if it is still the running one."""
+    def _fail_current_recording(self, cause: BaseException, *, only: _Recording | None = None, session: _Session | None = None) -> None:
+        """Ignore late failures from a detached recording or a stopped session."""
         with self._record_lock:
+            if session is not None and session.stop_event.is_set():
+                return
             current = only is None or self._recording is only
             failed = self._fail_recording(cause) if current else None
         _discard_failed(failed)
@@ -1013,7 +1033,7 @@ class Camera:
             try:
                 self._process_packet(session, packet)
             except Exception as error:  # the recorder thread must never die silently
-                self._fail_current_recording(error)
+                self._fail_current_recording(error, session=session)
 
     def _poll_packet(self, session: _Session) -> dai.EncodedFrame | None:
         """Return the next H.264 packet, or ``None`` after a short wait or a device fault."""
