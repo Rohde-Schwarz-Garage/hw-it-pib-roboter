@@ -3,7 +3,7 @@ name = "hw-it-pib-roboter"
 version = "0.0.0"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["tinkerforge>=2.1.32", "espeakng", "piper-tts", "sounddevice", "PySDL3>=0.9.12b1,<0.10"]
+dependencies = ["tinkerforge>=2.1.32", "espeakng", "piper-tts", "sounddevice", "PySDL3>=0.9.12b1,<0.10",  "depthai>=3.6,<4"]
 
 [project.optional-dependencies]
 dev = ["ruff"]
