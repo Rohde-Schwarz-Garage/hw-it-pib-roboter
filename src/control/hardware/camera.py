@@ -19,6 +19,8 @@ Hardware:
     The device is exclusive. While another process, for example the ``ros-camera``
     container, holds it, ``on()`` raises ``CameraUnavailableError``.
     Switching on or off takes about 2-4 s, longer while the device is faulting.
+    Shutdown stops the pipeline and waits for its host workers before returning.
+    Enable DEBUG logging for this module to trace shutdown on a slow USB connection.
     Changing a setting while the camera is on restarts the pipeline, which takes
     the same time; settings cannot be changed during a recording. If the camera
     cannot restart with new settings, the previous settings are restored.
@@ -345,9 +347,14 @@ def _build_pipeline(device: dai.Device, config: CameraConfig) -> _Session:
 
 
 def _release_device(device: dai.Device) -> None:
-    """Close the USB device, ignoring errors from a device that is already gone."""
-    with suppress(*_DEVICE_ERRORS):
+    """Close the USB device; report SDK errors without masking an earlier failure."""
+    _LOGGER.debug("Closing camera USB device")
+    try:
         device.close()
+    except _DEVICE_ERRORS as error:
+        _LOGGER.warning("Camera USB close reported an error: %s", error)
+    else:
+        _LOGGER.debug("Camera USB close returned")
 
 
 def _open_session(config: CameraConfig) -> _Session:
@@ -364,10 +371,16 @@ def _open_session(config: CameraConfig) -> _Session:
 
 
 def _close_session(session: _Session) -> None:
-    """Stop the pipeline and always release the USB device."""
+    """Stop and join DepthAI's host workers before the pipeline object is destroyed."""
     try:
-        with suppress(*_DEVICE_ERRORS):
-            session.pipeline.stop()
+        _LOGGER.debug("Stopping camera pipeline")
+        session.pipeline.stop()
+        # The Python wait() binding releases the GIL; don't defer this join to the native destructor.
+        _LOGGER.debug("Camera pipeline stop returned; waiting for host workers")
+        session.pipeline.wait()
+        _LOGGER.debug("Camera pipeline workers finished")
+    except _DEVICE_ERRORS as error:
+        _LOGGER.warning("Camera pipeline shutdown reported an error: %s", error)
     finally:
         _release_device(session.device)
 
