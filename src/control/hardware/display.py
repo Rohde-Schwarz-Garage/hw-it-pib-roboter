@@ -639,10 +639,8 @@ class Display:
         self._showing = was_showing
 
     def _checked_video_path(self, path: str | Path) -> Path:
-        """Resolve a regular local MP4 file or raise a clear input error."""
+        """Resolve a local file."""
         candidate = Path(path)
-        if candidate.suffix.lower() != ".mp4":
-            raise ValueError("Expected an .mp4 video file.")
         try:
             video_path = candidate.resolve(strict=True)
         except (OSError, RuntimeError) as err:
