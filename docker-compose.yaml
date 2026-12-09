@@ -134,6 +134,11 @@ services:
       - all
     depends_on:
       - ros-motors
+    devices:
+      - /dev/respeaker:/dev/respeaker
+      - /dev/snd:/dev/snd
+    group_add:
+      - ${PLUGDEV_GID}
     networks:
       - pib-network
     extra_hosts:

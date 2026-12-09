@@ -8,7 +8,7 @@ SHELL ["/bin/bash", "-c"]
 RUN apt-get update && \
     apt-get full-upgrade -y && \
     rosdep update --rosdistro $ROS_DISTRO && \
-    apt-get install python3-pip pipewire pipewire-pulse wireplumber libportaudio2 alsa-utils espeak-ng pipewire-alsa unzip -y && \
+    apt-get install python3-pip pipewire pipewire-pulse wireplumber libportaudio2 libasound2-plugins alsa-utils espeak-ng pipewire-alsa unzip -y && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
