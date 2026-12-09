@@ -63,7 +63,7 @@ from math import degrees, isfinite, radians
 from numbers import Real
 from threading import Condition, Event, RLock, Thread
 from time import monotonic
-from types import MappingProxyType, TracebackType
+from types import TracebackType
 
 from datatypes.srv import ApplyJointTrajectory
 from diagnostic_msgs.msg import DiagnosticStatus
@@ -75,42 +75,11 @@ from rclpy.task import Future
 from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectoryPoint
 
-SERVO_NAMES: Mapping[str, str] = MappingProxyType(
-    {
-        "head_turn": "turn_head_motor",
-        "head_tilt": "tilt_forward_motor",
-        "shoulder_left_vertical": "shoulder_vertical_left",
-        "shoulder_left_horizontal": "shoulder_horizontal_left",
-        "upper_arm_left_rotation": "upper_arm_left_rotation",
-        "elbow_left": "elbow_left",
-        "lower_arm_left_rotation": "lower_arm_left_rotation",
-        "wrist_left": "wrist_left",
-        "thumb_left_opposition": "thumb_left_opposition",
-        "thumb_left_stretch": "thumb_left_stretch",
-        "index_left": "index_left_stretch",
-        "middle_left": "middle_left_stretch",
-        "ring_left": "ring_left_stretch",
-        "pinky_left": "pinky_left_stretch",
-        "shoulder_right_vertical": "shoulder_vertical_right",
-        "shoulder_right_horizontal": "shoulder_horizontal_right",
-        "upper_arm_right_rotation": "upper_arm_right_rotation",
-        "elbow_right": "elbow_right",
-        "lower_arm_right_rotation": "lower_arm_right_rotation",
-        "wrist_right": "wrist_right",
-        "thumb_right_opposition": "thumb_right_opposition",
-        "thumb_right_stretch": "thumb_right_stretch",
-        "index_right": "index_right_stretch",
-        "middle_right": "middle_right_stretch",
-        "ring_right": "ring_right_stretch",
-        "pinky_right": "pinky_right_stretch",
-    }
-)
-SERVO_GROUPS: Mapping[str, tuple[str, ...]] = MappingProxyType(
-    {
-        "fingers_left": ("thumb_left_stretch", "index_left", "middle_left", "ring_left", "pinky_left"),
-        "fingers_right": ("thumb_right_stretch", "index_right", "middle_right", "ring_right", "pinky_right"),
-    }
-)
+from control.config import get_config
+
+SERVO_NAMES: Mapping[str, str] = get_config().servo_names
+SERVO_GROUPS: Mapping[str, tuple[str, ...]] = get_config().servo_groups
+_CONFIGURED_SERVO_NAMES: frozenset[str] = get_config().configured_servo_names
 
 
 _MOVE_TIMEOUT = "ROS operation timed out; a submitted move may still execute."
@@ -221,7 +190,9 @@ class ServoController:
         self._thread: Thread | None = None
         self._executor_error: Exception | None = None
         self._closed = False
-        self._limits: dict[str, tuple[float, float]] = {}
+        self._limits: dict[str, tuple[float, float]] = {
+            name: (float(limit.min_deg), float(limit.max_deg)) for name, limit in get_config().servo_limits.items() if name in _CONFIGURED_SERVO_NAMES
+        }
         self._positions: dict[str, tuple[float, float]] = {}
         self._currents: dict[str, tuple[float, float]] = {}
         self._current_warnings: dict[str, float] = {}
@@ -332,6 +303,8 @@ class ServoController:
     def _limit_updates(self, name: str, lower: float, upper: float) -> dict[str, tuple[float, float]]:
         """Compute all new limits before storing any, so a rejected group update changes nothing."""
         targets = self._targets(name)
+        if missing := set(targets) - _CONFIGURED_SERVO_NAMES:
+            raise ServoError(f"Configure hardware mappings before setting limits for {sorted(missing)}.")
         if name not in SERVO_GROUPS:
             return {name: (lower, upper)}
         return {target: self._narrowed(target, lower, upper) for target in targets}
