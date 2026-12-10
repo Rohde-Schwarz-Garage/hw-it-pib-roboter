@@ -848,7 +848,7 @@ class _LiveSession:
         try:
             self._blocks.put_nowait(audio)
         except Full:
-            self._fail(MicrophoneError("Live transcription audio queue is full; audio was lost."))
+            _logger.warning("Live transcription audio queue is full; dropping incoming audio block.")
 
     def request_cancel(self) -> None:
         """Discard queued audio and cancel the engine when the worker exits."""
@@ -1308,7 +1308,7 @@ class Microphone:
             raise MicrophoneError("Live transcription has no audio input; the audio stream stopped unexpectedly.")
 
     def _finish_live_session(self, session: _LiveSession) -> str:
-        """Stop capture and finish the engine session, raising if audio was lost along the way."""
+        """Stop capture and finish the engine session, raising if capture or recognition failed."""
         self._raise_if_live_failed(session, require_running=True)
         self.stop_listening()
         if self._stream.is_running:
