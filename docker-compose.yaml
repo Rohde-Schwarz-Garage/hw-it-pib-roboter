@@ -137,6 +137,10 @@ services:
     devices:
       - /dev/respeaker:/dev/respeaker
       - /dev/snd:/dev/snd
+    cap_drop:
+      - MKNOD
+    device_cgroup_rules:
+      - "c 189:* rw"
     group_add:
       - ${PLUGDEV_GID}
     networks:
@@ -148,6 +152,7 @@ services:
       XDG_RUNTIME_DIR: "/run/user/${HOST_UID}"
       PULSE_SERVER: "unix:/run/user/${HOST_UID}/pulse/native"
     volumes:
+      - "/dev/pib-oak-usb:/dev/bus/usb:ro"
       - "/run/user/${HOST_UID}/pipewire-0:/run/user/${HOST_UID}/pipewire-0"
       - "/run/user/${HOST_UID}/pulse/native:/run/user/${HOST_UID}/pulse/native"
 

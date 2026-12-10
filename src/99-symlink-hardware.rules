@@ -1,0 +1,8 @@
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2886", ATTR{idProduct}=="0018", MODE="0660", GROUP="plugdev", SYMLINK+="respeaker"
+
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ACTION=="add|remove", TEST=="/dev/pib-oak-usb/$env{BUSNUM}/$env{DEVNUM}", \
+	RUN+="/usr/bin/rm -f /dev/pib-oak-usb/$env{BUSNUM}/$env{DEVNUM}"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ACTION=="add", ATTR{idVendor}=="03e7", ATTR{idProduct}=="2485|f63b|f63c|f63d", MODE="0660", GROUP="plugdev", \
+	RUN+="/usr/bin/mkdir -p /dev/pib-oak-usb/$env{BUSNUM}", \
+	RUN+="/usr/bin/mknod -m 0660 /dev/pib-oak-usb/$env{BUSNUM}/$env{DEVNUM} c %M %m", \
+	RUN+="/usr/bin/chgrp plugdev /dev/pib-oak-usb/$env{BUSNUM}/$env{DEVNUM}"
