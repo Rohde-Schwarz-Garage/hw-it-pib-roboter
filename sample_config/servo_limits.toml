@@ -1,0 +1,209 @@
+# Sample configuration template - replace placeholder values as needed.
+
+[servo_limits.head_turn]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.head_tilt]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.elbow_left]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.elbow_right]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.shoulder_left_vertical]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.shoulder_right_vertical]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.shoulder_left_horizontal]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.shoulder_right_horizontal]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.upper_arm_left_rotation]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.upper_arm_right_rotation]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.lower_arm_left_rotation]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.lower_arm_right_rotation]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.wrist_left]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.wrist_right]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.thumb_left_opposition]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.thumb_right_opposition]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.thumb_left_stretch]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.index_left]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.middle_left]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.ring_left]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.pinky_left]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.thumb_right_stretch]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.index_right]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.middle_right]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.ring_right]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0
+
+[servo_limits.pinky_right]
+# Minimum allowed servo position in degrees.
+min_deg = 0
+# Maximum allowed servo position in degrees.
+max_deg = 0
+# Default servo position in degrees.
+default_deg = 0

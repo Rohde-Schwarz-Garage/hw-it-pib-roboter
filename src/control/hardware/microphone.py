@@ -22,7 +22,6 @@ import numpy as np
 import sounddevice as sd
 
 DEFAULT_DEVICE_PATH: str = "/dev/respeaker"
-USB_TIMEOUT_MS: int = 8000
 SAMPLE_RATE_HZ: int = 16000
 CHANNEL_COUNT: int = 6
 PROCESSED_CHANNEL: int = 0
@@ -134,13 +133,20 @@ class SounddeviceBackend(AudioBackend):
 
         Raises:
             DeviceNotFoundError: If no matching input device exists.
-            MicrophoneError: If PortAudio cannot open the stream.
+            MicrophoneError: If the input settings are unsupported or PortAudio cannot open the stream.
         """
         if self._stream is not None:
             return
         try:
+            device_index = self._find_device_index()
+            sd.check_input_settings(
+                device=device_index,
+                channels=self._config.channel_count,
+                samplerate=self._config.sample_rate_hz,
+                dtype=SAMPLE_DTYPE,
+            )
             stream = sd.InputStream(
-                device=self._find_device_index(),
+                device=device_index,
                 channels=self._config.channel_count,
                 samplerate=self._config.sample_rate_hz,
                 blocksize=self._config.block_size_frames,
@@ -148,7 +154,7 @@ class SounddeviceBackend(AudioBackend):
             )
             _start_or_close(stream)
         except sd.PortAudioError as error:
-            raise MicrophoneError(f"Could not open audio input: {error}") from error
+            raise MicrophoneError(f"Could not open audio input at {self._config.sample_rate_hz} Hz: {error}") from error
         self._stream = stream
 
     def close(self) -> None:
@@ -239,10 +245,9 @@ class ReSpeakerUsbDevice:
     nothing but this one device.
     """
 
-    def __init__(self, device_path: str | Path = DEFAULT_DEVICE_PATH, timeout_ms: int = USB_TIMEOUT_MS) -> None:
+    def __init__(self, device_path: str | Path = DEFAULT_DEVICE_PATH) -> None:
         """Store the usbfs node path (e.g. the udev symlink ``/dev/respeaker``) and create the access lock."""
         self._device_path: Path = Path(device_path)
-        self._timeout_ms: int = timeout_ms
         self._lock: threading.Lock = threading.Lock()
         self._fd: int | None = None
 
@@ -280,7 +285,7 @@ class ReSpeakerUsbDevice:
         """
         buffer = ctypes.create_string_buffer(length)
         with self._locked_fd() as fd:
-            transferred = _control_transfer(fd, _REQUEST_TYPE_IN, request, value, index, buffer, self._timeout_ms)
+            transferred = _control_transfer(fd, _REQUEST_TYPE_IN, request, value, index, buffer)
         return buffer.raw[:transferred]
 
     def control_write(self, request: int, value: int, index: int, data: bytes) -> None:
@@ -297,7 +302,7 @@ class ReSpeakerUsbDevice:
         """
         buffer = ctypes.create_string_buffer(data, len(data))
         with self._locked_fd() as fd:
-            _control_transfer(fd, _REQUEST_TYPE_OUT, request, value, index, buffer, self._timeout_ms)
+            _control_transfer(fd, _REQUEST_TYPE_OUT, request, value, index, buffer)
 
     @contextmanager
     def _locked_fd(self) -> Generator[int]:
@@ -318,10 +323,9 @@ def _open_usb_node(path: Path) -> int:
         raise DeviceNotFoundError(f"Cannot open ReSpeaker USB device node {path}: {error}") from error
 
 
-def _control_transfer(
-    fd: int, request_type: int, request: int, value: int, index: int, buffer: ctypes.Array[ctypes.c_char], timeout_ms: int
-) -> int:
-    transfer = _UsbControlTransfer(request_type, request, value, index, ctypes.sizeof(buffer), timeout_ms, ctypes.addressof(buffer))
+def _control_transfer(fd: int, request_type: int, request: int, value: int, index: int, buffer: ctypes.Array[ctypes.c_char]) -> int:
+    # Linux requires the timeout field in the ioctl layout; zero disables it.
+    transfer = _UsbControlTransfer(request_type, request, value, index, ctypes.sizeof(buffer), 0, ctypes.addressof(buffer))
     return fcntl.ioctl(fd, _USBDEVFS_CONTROL, transfer)
 
 

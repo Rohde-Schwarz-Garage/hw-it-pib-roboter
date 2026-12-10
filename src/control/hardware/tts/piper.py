@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 
 from .common import (
+    SYNTHESIS_TIMEOUT_S,
     AudioClip,
     PlaybackCancelledError,
     TtsError,
@@ -45,8 +46,10 @@ def _select_piper_model(directory: str | Path | None, language: str, model: str 
 
 def _find_piper_model(folder: Path, language: str, model: str | None) -> Path:
     """Find one matching model and verify its companion configuration exists."""
-    if model is not None and (not isinstance(model, str) or not model):
-        raise TtsError("Invalid Piper model name.")
+    if model is not None:
+        if not isinstance(model, str):
+            raise TtsError("Invalid Piper model name.")
+        model = model.strip() or None
     matches = [path for path in folder.glob("*.onnx") if path.is_file() and _piper_model_matches(path, language, model)]
     if len(matches) != 1:
         raise TtsError("Piper requires exactly one matching model; specify a model name if needed.")
@@ -55,7 +58,7 @@ def _find_piper_model(folder: Path, language: str, model: str | None) -> Path:
     return matches[0]
 
 
-def _run_piper(model: Path, text: str, output_directory: str, cancel: Event | None) -> AudioClip:
+def _run_piper(model: Path, text: str, output_directory: str, cancel: Event | None, timeout_s: float) -> AudioClip:
     """Run Piper in a cancellable process and return validated WAV audio."""
     output_path = Path(output_directory) / "speech.wav"
     input_path = Path(output_directory) / "input.txt"
@@ -63,7 +66,7 @@ def _run_piper(model: Path, text: str, output_directory: str, cancel: Event | No
     command = [sys.executable, "-m", "piper", "--model", str(model), "--output-file", str(output_path), "--input-file", str(input_path)]
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        wait_for_process(process, cancel)
+        wait_for_process(process, cancel, timeout_s)
     finally:
         terminate_process(process)
     rate, frames = read_tts_output(str(output_path))
@@ -73,10 +76,17 @@ def _run_piper(model: Path, text: str, output_directory: str, cancel: Event | No
 class PiperEngine:
     """Synthesize speech using a local Piper voice."""
 
-    def __init__(self, language: str, model_dir: str | Path | None, model: str | None = None) -> None:
+    def __init__(
+        self,
+        language: str,
+        model_dir: str | Path | None,
+        model: str | None = None,
+        timeout_s: float = SYNTHESIS_TIMEOUT_S,
+    ) -> None:
         """Select a Piper voice for the requested language."""
         self._language: str = normalize_tts_language(language)
         self._model: Path = _select_piper_model(model_dir, self._language, model)
+        self._timeout_s = timeout_s
 
     @property
     def source(self) -> str:
@@ -93,7 +103,7 @@ class PiperEngine:
         raise_if_cancelled(cancel)
         try:
             with TemporaryDirectory() as output_directory:
-                return _run_piper(self._model, text, output_directory, cancel)
+                return _run_piper(self._model, text, output_directory, cancel, self._timeout_s)
         except (PlaybackCancelledError, TtsError):
             raise
         except (OSError, RuntimeError, TypeError, ValueError, wave.Error) as err:

@@ -1,0 +1,15 @@
+# Sample configuration template - replace placeholder values as needed.
+
+[ai]
+# Whether this feature is enabled.
+enabled = false
+# AI provider identifier.
+provider = "<AI_PROVIDER>"
+# Base URL of the AI API.
+base_url = "<AI_API_BASE_URL>"
+# AI model identifier.
+model = "<AI_MODEL>"
+# Environment variable containing the AI API key.
+api_key_env = "<AI_API_KEY_ENV_VAR>"
+# Maximum operation timeout in seconds.
+timeout_s = 0.0

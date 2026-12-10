@@ -1,0 +1,27 @@
+# Sample configuration template - replace placeholder values as needed.
+
+[capture]
+# Audio capture sample rate in Hertz.
+sample_rate_hz = 0
+# Number of audio channels captured.
+channel_count = 0
+# Number of audio frames per capture block.
+block_size_frames = 0
+# Name of the audio input device.
+device_name = "<DEVICE_NAME>"
+
+[usb]
+# Filesystem path of the USB device.
+device_path = "<DEVICE_PATH>"
+
+[led]
+# LED index corresponding to zero degrees.
+zero_deg_led_index = 0
+# Whether LED indexing follows clockwise direction.
+clockwise = false
+# Red LED intensity for wake-up state.
+wakeup_red = 0
+# Green LED intensity for wake-up state.
+wakeup_green = 0
+# Blue LED intensity for wake-up state.
+wakeup_blue = 0

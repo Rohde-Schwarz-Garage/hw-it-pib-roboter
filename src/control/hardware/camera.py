@@ -76,6 +76,7 @@ Privacy:
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import sys
@@ -260,7 +261,7 @@ class Snapshot:
     def save(self) -> Path:
         """Write the image as the next free ``photo<N>.jpg`` in ``directory``.
 
-        The directory is the one set with ``Camera.set_path()`` when the image was taken.
+        The directory is the one set for snapshots when the image was taken.
         Numbering continues from the highest existing ``photo<N>.jpg``; existing files are never
         overwritten. If writing fails, the incomplete file is removed.
 
@@ -269,8 +270,7 @@ class Snapshot:
 
         Raises:
             UnknownPathError: If no save path was set when the image was taken.
-            FileNotFoundError: If ``directory`` no longer exists.
-            OSError: If the file cannot be written, for example because the disk is full.
+            OSError: If the directory cannot be created or the file cannot be written, for example because the disk is full.
         """
         path, file = _open_numbered_file(self.directory, PHOTO_PREFIX, PHOTO_SUFFIX)
         try:
@@ -411,17 +411,41 @@ def _next_number(directory: Path, prefix: str, suffix: str) -> int:
     return max(numbers, default=0) + 1
 
 
-def _require_directory(directory: Path) -> Path:
-    """Return ``directory`` if it exists, otherwise raise ``FileNotFoundError``."""
-    if not directory.is_dir():
-        msg = f"Directory does not exist: {directory}"
-        raise FileNotFoundError(msg)
+def _ensure_directory(directory: Path) -> Path:
+    """Return ``directory``, creating it and any missing parents first."""
+    directory.mkdir(parents=True, exist_ok=True)
     return directory
 
 
 def _optional_directory(path: str | Path | None) -> Path | None:
-    """Return ``None`` for no path, otherwise the path as an existing, absolute directory."""
-    return None if path is None else _require_directory(Path(path).absolute())
+    """Return ``None`` for no path, otherwise the path as an absolute directory, created if missing."""
+    return None if path is None else _ensure_directory(Path(path).absolute())
+
+
+def _positive_timeout(name: str, value: float) -> float:
+    """Return a positive finite timeout."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a positive finite number.")
+    try:
+        timeout = float(value)
+    except (OverflowError, ValueError):
+        raise ValueError(f"{name} must be a positive finite number.") from None
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError(f"{name} must be a positive finite number.")
+    return timeout
+
+
+def _camera_directories(
+    path: str | Path | None,
+    snapshot_directory: str | Path | None,
+    recording_directory: str | Path | None,
+) -> tuple[Path | None, Path | None]:
+    """Resolve separate output directories and the legacy shared-path argument."""
+    if path is not None:
+        if snapshot_directory is not None or recording_directory is not None:
+            raise ValueError("path cannot be combined with separate snapshot or recording directories.")
+        snapshot_directory = recording_directory = path
+    return _optional_directory(snapshot_directory), _optional_directory(recording_directory)
 
 
 def _create_private_file(path: Path) -> BinaryIO:
@@ -431,11 +455,11 @@ def _create_private_file(path: Path) -> BinaryIO:
 
 
 def _open_numbered_file(directory: Path | None, prefix: str, suffix: str) -> tuple[Path, BinaryIO]:
-    """Create the next free ``<prefix><N><suffix>`` file in an existing directory without overwriting."""
+    """Create the next free ``<prefix><N><suffix>`` file without overwriting, recreating a removed directory."""
     if directory is None:
         msg = "No save path set; call Camera.set_path() before saving"
         raise UnknownPathError(msg)
-    number = _next_number(_require_directory(directory), prefix, suffix)
+    number = _next_number(_ensure_directory(directory), prefix, suffix)
     while True:
         path = directory / f"{prefix}{number}{suffix}"
         try:
@@ -569,21 +593,39 @@ class Camera:
     Use ``on()``/``off()`` or a ``with`` block to control when the device is held.
     """
 
-    def __init__(self, config: CameraConfig | None = None, path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        config: CameraConfig | None = None,
+        path: str | Path | None = None,
+        *,
+        snapshot_directory: str | Path | None = None,
+        recording_directory: str | Path | None = None,
+        snapshot_timeout_s: float = SNAPSHOT_TIMEOUT_S,
+        usb_restart_timeout_s: float = USB_RESTART_TIMEOUT_S,
+    ) -> None:
         """Create the camera object without touching the hardware.
 
         Args:
             config: Settings applied at ``on()``; defaults to ``CameraConfig()``.
-            path: Existing directory for saved photos and videos; optional, there is no default.
-                Without a path the camera works normally, only saving raises ``UnknownPathError``.
+            path: Legacy shared directory for photos and videos; optional.
+            snapshot_directory: Directory for saved photos, created if missing; optional.
+            recording_directory: Directory for saved videos, created if missing; optional.
+            snapshot_timeout_s: Default maximum wait for a new snapshot frame.
+            usb_restart_timeout_s: Maximum time to wait for the USB camera after a pipeline restart.
 
         Raises:
-            FileNotFoundError: If ``path`` is given but is not an existing directory.
+            OSError: If a supplied output directory cannot be created.
+            ValueError: If ``path`` is combined with a specific directory or a timeout is invalid.
         """
         self._config: CameraConfig = config or CameraConfig()
-        self._path: Path | None = _optional_directory(path)
-        self._command_lock: Lock = Lock()
-        self._record_lock: Lock = Lock()
+        self._snapshot_directory, self._recording_directory = _camera_directories(
+            path, snapshot_directory, recording_directory
+        )
+        self._snapshot_timeout_s, self._usb_restart_timeout_s = (
+            _positive_timeout("snapshot_timeout_s", snapshot_timeout_s),
+            _positive_timeout("usb_restart_timeout_s", usb_restart_timeout_s),
+        )
+        self._command_lock, self._record_lock = Lock(), Lock()
         self._session: _Session | None = None
         self._recording: _Recording | None = None
         self._recording_failure: RecordingError | None = None
@@ -622,14 +664,14 @@ class Camera:
 
     # --- Capture ---------------------------------------------------------------
 
-    def snapshot(self, timeout_s: float = SNAPSHOT_TIMEOUT_S) -> Snapshot:
+    def snapshot(self, timeout_s: float | None = None) -> Snapshot:
         """Capture a new JPEG still image; also works while recording.
 
         Frames buffered before the call are discarded, so the image is at most
         one frame interval older than the call.
 
         Args:
-            timeout_s: Maximum wait for a new frame.
+            timeout_s: Maximum wait for a new frame; defaults to the configured snapshot timeout.
 
         Returns:
             The captured image, held in memory only.
@@ -643,15 +685,15 @@ class Camera:
             session = self._require_session()
             with self._device_errors(session):
                 session.jpeg_queue.tryGetAll()
-                packet = _wait_for_packet(session.jpeg_queue, timeout_s)
+                packet = _wait_for_packet(session.jpeg_queue, self._snapshot_timeout_s if timeout_s is None else timeout_s)
                 jpeg, sequence_number = packet.getData().tobytes(), packet.getSequenceNum()
-            config, directory = self._config, self._path
+            config, directory = self._config, self._snapshot_directory
         return Snapshot(jpeg, config.width, config.height, sequence_number, datetime.now(), directory)
 
     def recording_start(self) -> Path:
-        """Start recording H.264 video into the next free ``vid<N>.h264`` in the save directory.
+        """Start recording H.264 video into the next free ``vid<N>.h264`` in the recording directory.
 
-        The save directory is set with ``set_path()``.
+        The recording directory is set with ``set_recording_directory()`` or the legacy ``set_path()``.
         Writing begins with the next keyframe, at most ``keyframe_interval`` frames later.
 
         Returns:
@@ -663,7 +705,7 @@ class Camera:
             CameraStateError: If the camera is off or a recording is already running.
             CameraFaultError: If the camera connection is lost.
             UnknownPathError: If no save path is set.
-            FileNotFoundError: If the save directory no longer exists.
+            OSError: If the save directory cannot be created.
         """
         with self._command_lock, self._record_lock:
             self._raise_recording_failure()
@@ -671,7 +713,7 @@ class Camera:
             if self._recording is not None:
                 msg = f"Recording already running: {self._recording.path}"
                 raise CameraStateError(msg)
-            path, file = _open_numbered_file(self._path, VIDEO_PREFIX, VIDEO_SUFFIX)
+            path, file = _open_numbered_file(self._recording_directory, VIDEO_PREFIX, VIDEO_SUFFIX)
             self._recording = _Recording(path, file, datetime.now(), dai.Clock.now())
         return path
 
@@ -764,18 +806,37 @@ class Camera:
     # --- Settings --------------------------------------------------------------
 
     def get_path(self) -> Path | None:
-        """Return the directory where photos and videos are saved, or ``None`` if none is set."""
-        return self._path
+        """Return the snapshot directory through the legacy shared-path accessor."""
+        return self._snapshot_directory
 
     def set_path(self, path: str | Path | None) -> None:
-        """Set the directory where photos and videos are saved; ``None`` removes it.
+        """Set both output directories through the legacy shared-path setter.
 
         Takes effect for the next ``snapshot()`` and ``recording_start()``; a running recording is not moved.
+        A missing directory is created.
 
         Raises:
-            FileNotFoundError: If ``path`` is given but is not an existing directory.
+            OSError: If ``path`` is given but cannot be created as a directory.
         """
-        self._path = _optional_directory(path)
+        directory = _optional_directory(path)
+        self._snapshot_directory = directory
+        self._recording_directory = directory
+
+    def get_snapshot_directory(self) -> Path | None:
+        """Return the directory where snapshots are saved."""
+        return self._snapshot_directory
+
+    def set_snapshot_directory(self, path: str | Path | None) -> None:
+        """Set the directory for future snapshot saves."""
+        self._snapshot_directory = _optional_directory(path)
+
+    def get_recording_directory(self) -> Path | None:
+        """Return the directory where recordings are saved."""
+        return self._recording_directory
+
+    def set_recording_directory(self, path: str | Path | None) -> None:
+        """Set the directory for future recordings."""
+        self._recording_directory = _optional_directory(path)
 
     def get_config(self) -> CameraConfig:
         """Return all current settings."""
@@ -898,7 +959,7 @@ class Camera:
 
     def _restart_when_available(self) -> None:
         """Allow the USB device time to reappear after closing it for a configuration change."""
-        deadline = monotonic() + USB_RESTART_TIMEOUT_S
+        deadline = monotonic() + self._usb_restart_timeout_s
         while True:
             try:
                 self._start()

@@ -17,7 +17,7 @@ from typing import Protocol
 import sounddevice
 
 from .tts import AudioClip, SpeakerError, TtsEngine, create_tts_engine
-from .tts.common import MAX_AUDIO_SIZE_BYTES, raise_if_cancelled
+from .tts.common import MAX_AUDIO_SIZE_BYTES, SYNTHESIS_TIMEOUT_S, raise_if_cancelled
 
 MAX_TEXT_LENGTH: int = 500
 OUTPUT_CHUNK_FRAMES: int = 1024
@@ -118,11 +118,11 @@ def _clean_char(char: str) -> str:
     return "" if unicodedata.category(char) in INVISIBLE_CATEGORIES else char
 
 
-def _clean_text(text: str) -> str:
+def _clean_text(text: str, max_length: int = MAX_TEXT_LENGTH) -> str:
     """Normalize speech input and reject non-strings, empty text or oversized text."""
     if not isinstance(text, str):
         raise ValueError("Speech input must be a string.")
-    if len(text) > MAX_TEXT_LENGTH:
+    if len(text) > max_length:
         raise ValueError("Speech input exceeds maximum length.")
     cleaned = " ".join("".join(map(_clean_char, text)).split())
     if not cleaned:
@@ -324,15 +324,26 @@ class Speaker:
     in which case the affected call raises PlaybackCancelledError.
     """
 
-    def __init__(self, engine: TtsEngine | None = None) -> None:
-        """Use German eSpeak NG and the default PortAudio output."""
-        self._source, self._language = ("espeak-ng", "de") if engine is None else (engine.source, engine.language)
-        self._engine: TtsEngine | None = engine
-        self._player: SoundDevicePlayer = SoundDevicePlayer()
-        self._lock: Lock = Lock()
+    def __init__(
+        self,
+        engine: TtsEngine | None = None,
+        *,
+        source: str = "espeak-ng",
+        language: str = "de",
+        model_dir: str | Path | None = None,
+        model: str | None = None,
+        max_text_length: int = MAX_TEXT_LENGTH,
+        synthesis_timeout_s: float = SYNTHESIS_TIMEOUT_S,
+    ) -> None:
+        """Use the selected TTS settings and the default PortAudio output."""
+        if type(max_text_length) is not int or not 1 <= max_text_length <= MAX_TEXT_LENGTH:
+            raise ValueError(f"Maximum text length must be between 1 and {MAX_TEXT_LENGTH}.")
+        self._source, self._language = (source, language) if engine is None else (engine.source, engine.language)
+        self._engine, self._model_dir, self._model = engine, model_dir, model
+        self._max_text_length, self._synthesis_timeout_s = max_text_length, synthesis_timeout_s
+        self._player, self._lock = SoundDevicePlayer(), Lock()
         self._turn: Condition = Condition(self._lock)
-        self._queue: list[_Request] = []
-        self._next_seq: int = 0
+        self._queue, self._next_seq = [], 0
         self._active: _Request | None = None
         self._volume: int = 50
 
@@ -341,7 +352,7 @@ class Speaker:
         with self._lock:
             engine, source, language = self._engine, self._source, self._language
         if engine is None:
-            engine = create_tts_engine(source, language)
+            engine = create_tts_engine(source, language, self._model_dir, self._model, self._synthesis_timeout_s)
             with self._lock:
                 if self._engine is None and self._source == source and self._language == language:
                     self._engine, self._source = engine, engine.source
@@ -417,13 +428,13 @@ class Speaker:
         """Synthesize text and play the resulting speech synchronously.
 
         Args:
-            text: Text to speak, at most ``MAX_TEXT_LENGTH`` characters.
+            text: Text to speak, at most the configured maximum number of characters.
             priority: Non-negative integer; higher values are played first. Defaults to the lowest priority 0.
 
         Raises:
             PlaybackCancelledError: The speech was cancelled by stop() or skip().
         """
-        cleaned = _clean_text(text)
+        cleaned = _clean_text(text, self._max_text_length)
         self._run(priority, lambda request: self._synthesize(request, cleaned))
 
     def stop(self) -> None:
@@ -453,9 +464,10 @@ class Speaker:
         """Switch engines, optionally selecting a language and Piper model directory and name."""
         with self._lock:
             selected_language = self._language if language is None else language
-        engine = create_tts_engine(source, selected_language, model_dir, model)
+        engine = create_tts_engine(source, selected_language, model_dir, model, self._synthesis_timeout_s)
         with self._lock:
             self._source, self._language, self._engine = engine.source, engine.language, engine
+            self._model_dir, self._model = model_dir, model
 
     def get_tts_source(self) -> str:
         """Return the configured speech engine source."""

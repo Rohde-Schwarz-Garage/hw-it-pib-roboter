@@ -1,0 +1,23 @@
+# Sample configuration template - replace placeholder values as needed.
+
+[camera]
+# Camera frame width in pixels.
+width = 0
+# Camera frame height in pixels.
+height = 0
+# Camera capture frame rate.
+fps = 0.0
+# JPEG encoding quality from 0 to 100.
+jpeg_quality = 0
+# Interval between keyframes in frames.
+keyframe_interval = 0
+# Camera device identifier; leave empty to select the default camera.
+device_id = "<YOUR_VALUE>"
+# Maximum time in seconds to wait for a snapshot.
+snapshot_timeout_s = 0.0
+# Time in seconds to wait during a USB device restart.
+usb_restart_timeout_s = 0.0
+# Directory used to store captured photos.
+snapshot_directory = "<SNAPSHOT_DIRECTORY>"
+# Directory used to store recorded videos.
+recording_directory = "<RECORDING_DIRECTORY>"

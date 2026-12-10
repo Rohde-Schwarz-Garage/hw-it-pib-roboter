@@ -12,6 +12,7 @@ from threading import Event, Lock
 import espeakng
 
 from .common import (
+    SYNTHESIS_TIMEOUT_S,
     AudioClip,
     PlaybackCancelledError,
     TtsError,
@@ -51,17 +52,21 @@ def _espeak_voice_known(voices: tuple[str, ...], language: str) -> bool:
     return base in voices
 
 
-def _run_espeak_command(language: str, text: str, output_path: Path, cancel: Event | None) -> None:
+def _run_espeak_command(
+    language: str, text: str, output_path: Path, cancel: Event | None, timeout_s: float
+) -> None:
     """Run the wrapper-generated WAV export command with cancellation and timeout checks."""
     command = espeakng.Speaker(voice=language).generate_command(text, export_path=str(output_path))
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        wait_for_process(process, cancel)
+        wait_for_process(process, cancel, timeout_s)
     finally:
         terminate_process(process)
 
 
-def _run_espeak_synthesis(language: str, text: str, cancel: Event | None) -> tuple[int, int, bytes]:
+def _run_espeak_synthesis(
+    language: str, text: str, cancel: Event | None, timeout_s: float
+) -> tuple[int, int, bytes]:
     """Run one WAV-exporting eSpeak command while its global state is locked."""
     runtime = _initialize_espeak()
     if not _espeak_voice_known(runtime.voices, language):
@@ -69,17 +74,17 @@ def _run_espeak_synthesis(language: str, text: str, cancel: Event | None) -> tup
     raise_if_cancelled(cancel)
     with TemporaryDirectory() as output_directory:
         output_path = Path(output_directory) / "speech.wav"
-        _run_espeak_command(language, text, output_path, cancel)
+        _run_espeak_command(language, text, output_path, cancel, timeout_s)
         rate, frames = read_tts_output(str(output_path))
     return 1, rate, frames
 
 
-def _synthesize_espeak(language: str, text: str, cancel: Event | None) -> AudioClip:
+def _synthesize_espeak(language: str, text: str, cancel: Event | None, timeout_s: float) -> AudioClip:
     """Synthesize and encode PCM while translating library errors."""
     raise_if_cancelled(cancel)
     try:
         with _ESPEAK_SYNTHESIS_LOCK:
-            return encode_pcm(*_run_espeak_synthesis(language, text, cancel))
+            return encode_pcm(*_run_espeak_synthesis(language, text, cancel, timeout_s))
     except (PlaybackCancelledError, TtsError):
         raise
     except (OSError, RuntimeError, SystemError, TypeError, ValueError, wave.Error) as err:
@@ -89,9 +94,10 @@ def _synthesize_espeak(language: str, text: str, cancel: Event | None) -> AudioC
 class EspeakEngine:
     """Synthesize speech synchronously via the local eSpeak NG library."""
 
-    def __init__(self, language: str = "de") -> None:
+    def __init__(self, language: str = "de", timeout_s: float = SYNTHESIS_TIMEOUT_S) -> None:
         """Select an eSpeak language or voice."""
         self._language: str = normalize_tts_language(language)
+        self._timeout_s = timeout_s
 
     @property
     def source(self) -> str:
@@ -105,4 +111,4 @@ class EspeakEngine:
 
     def synthesize_cancellable(self, text: str, cancel: Event | None) -> AudioClip:
         """Synthesize eSpeak audio with callback-based cancellation and bounds."""
-        return _synthesize_espeak(self._language, text, cancel)
+        return _synthesize_espeak(self._language, text, cancel, self._timeout_s)

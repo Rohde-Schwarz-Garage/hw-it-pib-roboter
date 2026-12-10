@@ -1,0 +1,5 @@
+# Sample configuration template - replace placeholder values as needed.
+
+[display]
+# Path or command name for the mpv media player.
+mpv_path = "<MPV_PATH_OR_COMMAND>"

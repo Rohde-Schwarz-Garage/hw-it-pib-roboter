@@ -7,6 +7,7 @@ import wave
 from contextlib import suppress
 from dataclasses import dataclass
 from io import BytesIO
+from math import isfinite
 from threading import Event
 from time import monotonic
 from typing import Protocol
@@ -77,9 +78,24 @@ def encode_pcm(channels: int, rate: int, frames: bytes) -> AudioClip:
         return AudioClip(output.getvalue())
 
 
-def wait_for_process(process: subprocess.Popen[bytes], cancel: Event | None) -> None:
+def _validated_timeout(timeout_s: float) -> float:
+    """Return a positive finite timeout or reject invalid engine settings."""
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)):
+        raise TtsError("Speech synthesis timeout must be a positive finite number.")
+    try:
+        timeout = float(timeout_s)
+    except (OverflowError, ValueError):
+        raise TtsError("Speech synthesis timeout must be a positive finite number.") from None
+    if not isfinite(timeout) or timeout <= 0:
+        raise TtsError("Speech synthesis timeout must be a positive finite number.")
+    return timeout
+
+
+def wait_for_process(
+    process: subprocess.Popen[bytes], cancel: Event | None, timeout_s: float = SYNTHESIS_TIMEOUT_S
+) -> None:
     """Wait for a speech process while honoring cancellation and the synthesis deadline."""
-    deadline = monotonic() + SYNTHESIS_TIMEOUT_S
+    deadline = monotonic() + _validated_timeout(timeout_s)
     while True:
         raise_if_cancelled(cancel)
         remaining = deadline - monotonic()

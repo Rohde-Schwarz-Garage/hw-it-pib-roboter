@@ -1,0 +1,839 @@
+# Sample configuration template - replace placeholder values as needed.
+
+[ros]
+# Maximum servo command timeout in seconds.
+servo_timeout_s = 0.0
+# Maximum accepted age of feedback in seconds.
+feedback_max_age_s = 0.0
+
+[motor_mapping.head_turn]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.head_tilt]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.shoulder_left_vertical]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.shoulder_left_horizontal]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.upper_arm_left_rotation]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.elbow_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.lower_arm_left_rotation]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.wrist_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.thumb_left_opposition]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.thumb_left_stretch]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.index_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.middle_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.ring_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.pinky_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.shoulder_right_vertical]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.shoulder_right_horizontal]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.upper_arm_right_rotation]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.elbow_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.lower_arm_right_rotation]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.wrist_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.thumb_right_opposition]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.thumb_right_stretch]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.index_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.middle_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.ring_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_mapping.pinky_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware controller number.
+controller_number = 0
+# Servo Bricklet channel number from 0 to 9.
+channel = 0
+# ROS joint name connected to this motor.
+ros_joint = "<ROS_JOINT_NAME>"
+
+[motor_settings.head_turn]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.head_tilt]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.shoulder_left_vertical]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.shoulder_left_horizontal]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.upper_arm_left_rotation]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.elbow_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.lower_arm_left_rotation]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.wrist_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.thumb_left_opposition]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.thumb_left_stretch]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.index_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.middle_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.ring_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.pinky_left]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.shoulder_right_vertical]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.shoulder_right_horizontal]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.upper_arm_right_rotation]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.elbow_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.lower_arm_right_rotation]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.wrist_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.thumb_right_opposition]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.thumb_right_stretch]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.index_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.middle_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.ring_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"
+
+[motor_settings.pinky_right]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Minimum servo pulse width.
+pulse_width_min = 0
+# Maximum servo pulse width.
+pulse_width_max = 0
+# Motor velocity setting.
+velocity = 0
+# Motor acceleration setting.
+acceleration = 0
+# Motor deceleration setting.
+deceleration = 0
+# Motor control period.
+period = 0
+# Whether the motor is enabled.
+turned_on = false
+# Whether the motor is visible in user interfaces.
+visible = false
+# Endpoint convention for the motor upper limit.
+upper_endpoint = "<UPPER_ENDPOINT>"

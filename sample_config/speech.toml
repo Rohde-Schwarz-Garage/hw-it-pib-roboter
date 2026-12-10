@@ -1,0 +1,43 @@
+# Sample configuration template - replace placeholder values as needed.
+
+[vosk]
+# Whether this feature is enabled.
+enabled = false
+# Name of the German speech model.
+german_model_name = "<GERMAN_MODEL_NAME>"
+# Name of the English speech model.
+english_model_name = "<ENGLISH_MODEL_NAME>"
+# Filesystem path to the German speech model.
+german_model_path = "<GERMAN_MODEL_PATH>"
+# Filesystem path to the English speech model.
+english_model_path = "<ENGLISH_MODEL_PATH>"
+
+[wake_word]
+# Whether this feature is enabled.
+enabled = false
+# Filesystem path to a model.
+model_path = "<MODEL_PATH>"
+# Maximum operation timeout in seconds.
+timeout_s = 0.0
+
+[tts]
+# Speech synthesis implementation source.
+source = "<TTS_SOURCE>"
+# Language code used for speech synthesis.
+language = "<LANGUAGE_CODE>"
+
+[piper]
+# Directory containing speech synthesis models.
+model_directory = "<MODEL_DIRECTORY>"
+# Name of the German speech model.
+german_model_name = "<GERMAN_MODEL_NAME>"
+# Name of the English speech model.
+english_model_name = "<ENGLISH_MODEL_NAME>"
+
+[speaker]
+# Default speaker volume percentage.
+default_volume_percent = 0
+# Maximum speech synthesis time in seconds.
+synthesis_timeout_s = 0.0
+# Maximum text length accepted for synthesis.
+max_text_length = 0

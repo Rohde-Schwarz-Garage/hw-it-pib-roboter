@@ -1,0 +1,13 @@
+# Sample configuration template - replace placeholder values as needed.
+
+[server]
+# Network hostname or IP address used to connect.
+host = "<HOST_OR_IP>"
+# Network port used for the connection.
+port = 0
+# Whether API documentation endpoints are enabled.
+docs_enabled = false
+# Whether Cross-Origin Resource Sharing is enabled.
+cors_enabled = false
+# Logging verbosity level.
+log_level = "<YOUR_VALUE>"

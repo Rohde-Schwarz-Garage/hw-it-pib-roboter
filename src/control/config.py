@@ -1,17 +1,15 @@
-"""Load, validate, and update the control service TOML configuration."""
+"""Load and validate the control service TOML configuration."""
 
 from __future__ import annotations
 
 import os
 import re
-import tempfile
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from math import isfinite
 from pathlib import Path
-from threading import RLock
 from types import MappingProxyType
 
 CONFIG_FILES: tuple[str, ...] = (
@@ -29,7 +27,6 @@ SERVO_NAME_PATTERN: re.Pattern[str] = re.compile(r"^[a-z][a-z0-9_]*$")
 TINKERFORGE_UID_PATTERN: re.Pattern[str] = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{1,6}$")
 SERVO_BRICKLET_MAX_CHANNEL: int = 9
 BUTTON_POSITIONS: frozenset[str] = frozenset({"left", "middle", "right"})
-_CONFIG_WRITE_LOCK: RLock = RLock()
 
 
 class ConfigError(ValueError):
@@ -55,7 +52,6 @@ class AppConfig:
     motors: Mapping[str, object]
     servo_limits: Mapping[str, ServoLimit]
     servo_names: Mapping[str, str]
-    servo_groups: Mapping[str, tuple[str, ...]]
     configured_servo_names: frozenset[str]
     camera: Mapping[str, object]
     microphone: Mapping[str, object]
@@ -150,6 +146,7 @@ def _validate_api(data: dict[str, object]) -> None:
     level = _string(server, "log_level", "api.server.log_level").upper()
     if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
         raise ConfigError("api.server.log_level must be DEBUG, INFO, WARNING, ERROR, or CRITICAL.")
+    server["log_level"] = level
 
 
 def _validate_uid(value: object, label: str, *, configured: bool) -> None:
@@ -171,9 +168,27 @@ def _validate_hardware(data: dict[str, object]) -> dict[str, object]:
     for number, raw_controller in controllers.items():
         controller = _table(raw_controller, f"hardware.servo_controllers.{number}")
         _validate_servo_controller(number, controller)
-    _validate_relay(_child_table(data, "relay", "hardware.relay"))
-    _validate_buttons(_child_table(data, "buttons", "hardware.buttons"))
+    relay = _child_table(data, "relay", "hardware.relay")
+    _validate_relay(relay)
+    buttons = _child_table(data, "buttons", "hardware.buttons")
+    _validate_buttons(buttons)
+    _validate_unique_uids(controllers, relay, buttons)
     return controllers
+
+
+def _validate_unique_uids(controllers: dict[str, object], relay: dict[str, object], buttons: dict[str, object]) -> None:
+    """Reject a Tinkerforge UID that is assigned to more than one Bricklet."""
+    devices: list[tuple[str, object]] = [("hardware.relay", relay)]
+    devices += [(f"hardware.servo_controllers.{number}", controller) for number, controller in controllers.items()]
+    devices += [(f"hardware.buttons.{name}", button) for name, button in buttons.items()]
+    owners: dict[str, str] = {}
+    for label, device in devices:
+        uid = _table(device, label).get("uid")
+        if not uid:
+            continue
+        if uid in owners:
+            raise ConfigError(f"Tinkerforge UID {uid!r} is assigned to both {owners[uid]} and {label}.")
+        owners[uid] = label
 
 
 def _validate_relay(relay: dict[str, object]) -> None:
@@ -198,17 +213,13 @@ def _validate_servo_controller(number: str, controller: dict[str, object]) -> No
 
 
 def _validate_buttons(buttons: dict[str, object]) -> None:
-    """Validate named RGB LED Button Bricklets and reject duplicate UIDs."""
-    uids: set[str] = set()
+    """Validate named RGB LED Button Bricklets."""
     for name, raw_button in buttons.items():
-        uid = _validate_button(name, raw_button)
-        if uid and uid in uids:
-            raise ConfigError(f"Tinkerforge UID {uid!r} is assigned to multiple buttons.")
-        uids.add(uid)
+        _validate_button(name, raw_button)
 
 
-def _validate_button(name: str, raw_button: object) -> str:
-    """Validate one named button and return its UID."""
+def _validate_button(name: str, raw_button: object) -> None:
+    """Validate one named button."""
     if not SERVO_NAME_PATTERN.fullmatch(name):
         raise ConfigError(f"Invalid button name in hardware.buttons: {name!r}.")
     label = f"hardware.buttons.{name}"
@@ -219,7 +230,6 @@ def _validate_button(name: str, raw_button: object) -> str:
     if _string(button, "position", f"{label}.position") not in BUTTON_POSITIONS:
         raise ConfigError(f"{label}.position must be one of {sorted(BUTTON_POSITIONS)}.")
     _integer(button, "controller_number", f"{label}.controller_number", 0)
-    return uid
 
 
 def _validate_servo_limits(data: dict[str, object]) -> dict[str, ServoLimit]:
@@ -247,7 +257,9 @@ def _validate_one_servo_limit(name: str, raw_limit: object) -> ServoLimit:
 
 
 def _validate_motors(data: dict[str, object], controllers: dict[str, object], limits: dict[str, ServoLimit]) -> None:
-    """Validate ROS joint mappings, hardware assignments, groups, and settings."""
+    """Validate ROS joint mappings, hardware assignments, and settings."""
+    if "servo_groups" in data:
+        raise ConfigError("motors.servo_groups is not supported; address each servo individually.")
     ros = _child_table(data, "ros", "motors.ros")
     _validate_ros_settings(ros)
     mappings = _child_table(data, "motor_mapping", "motors.motor_mapping")
@@ -255,12 +267,10 @@ def _validate_motors(data: dict[str, object], controllers: dict[str, object], li
     if set(mappings) != set(limits) or set(settings) != set(limits):
         raise ConfigError("motor_mapping, motor_settings, and servo_limits must list the same servo names.")
     _validate_motor_tables(mappings, settings, controllers)
-    _validate_groups(_child_table(data, "servo_groups", "motors.servo_groups"), set(mappings))
 
 
 def _validate_ros_settings(ros: dict[str, object]) -> None:
-    """Validate ROS domain and servo feedback/request timing."""
-    _integer(ros, "domain_id", "motors.ros.domain_id", 0, 232)
+    """Validate servo feedback/request timing."""
     _number(ros, "servo_timeout_s", "motors.ros.servo_timeout_s", 0.000001)
     _number(ros, "feedback_max_age_s", "motors.ros.feedback_max_age_s", 0.000001)
 
@@ -272,7 +282,7 @@ def _validate_motor_tables(
 ) -> None:
     """Validate each motor's physical mapping and optional driver settings."""
     joints: set[str] = set()
-    occupied_channels: set[tuple[int, int]] = set()
+    occupied_channels: set[tuple[str, int]] = set()
     for name, raw_mapping in mappings.items():
         mapping = _table(raw_mapping, f"motors.motor_mapping.{name}")
         _validate_motor_mapping(name, mapping, controllers, joints, occupied_channels)
@@ -284,7 +294,7 @@ def _validate_motor_mapping(
     mapping: dict[str, object],
     controllers: dict[str, object],
     joints: set[str],
-    occupied_channels: set[tuple[int, int]],
+    occupied_channels: set[tuple[str, int]],
 ) -> None:
     """Validate one logical motor's ROS name and optional physical assignment."""
     configured = _boolean(mapping, "configured", f"motors.motor_mapping.{name}.configured")
@@ -303,7 +313,7 @@ def _validate_controller_assignment(
     controller_number: int,
     channel: int,
     controllers: dict[str, object],
-    occupied_channels: set[tuple[int, int]],
+    occupied_channels: set[tuple[str, int]],
 ) -> None:
     """Require an active motor to reference a configured Servo Bricklet and a free channel."""
     controller_key = str(controller_number)
@@ -312,16 +322,16 @@ def _validate_controller_assignment(
     controller = _table(controllers[controller_key], f"hardware.servo_controllers.{controller_key}")
     if not _boolean(controller, "configured", f"hardware.servo_controllers.{controller_key}.configured"):
         raise ConfigError(f"motors.motor_mapping.{name} references an unconfigured servo controller.")
-    _reserve_channel(name, controller_number, channel, occupied_channels)
+    _reserve_channel(name, _string(controller, "uid", f"hardware.servo_controllers.{controller_key}.uid"), channel, occupied_channels)
 
 
-def _reserve_channel(name: str, controller_number: int, channel: int, occupied_channels: set[tuple[int, int]]) -> None:
-    """Reject negative channels and channels already used on the same Servo Bricklet."""
+def _reserve_channel(name: str, uid: str, channel: int, occupied_channels: set[tuple[str, int]]) -> None:
+    """Reject negative channels and channels already used on the same physical Servo Bricklet."""
     if channel < 0:
         raise ConfigError(f"motors.motor_mapping.{name}.channel must be non-negative.")
-    location = controller_number, channel
+    location = uid, channel
     if location in occupied_channels:
-        raise ConfigError(f"Servo controller/channel {location} is assigned to multiple motors.")
+        raise ConfigError(f"Channel {channel} of Servo Bricklet {uid!r} is assigned to multiple motors.")
     occupied_channels.add(location)
 
 
@@ -358,31 +368,15 @@ def _validate_motor_profile(settings: dict[str, object], label: str) -> None:
             _number(settings, key, f"{label}.{key}")
 
 
-def _validate_groups(groups: dict[str, object], servo_names: set[str]) -> None:
-    """Validate named servo groups and their member references."""
-    if set(groups) != {"fingers_left", "fingers_right"}:
-        raise ConfigError("motors.servo_groups must define fingers_left and fingers_right.")
-    for name, members in groups.items():
-        _validate_group_members(name, members, servo_names)
-
-
-def _validate_group_members(name: str, members: object, servo_names: set[str]) -> None:
-    """Validate a group's list of servo references."""
-    if not isinstance(members, list) or not members:
-        raise ConfigError(f"motors.servo_groups.{name} must be a non-empty array.")
-    if any(not isinstance(member, str) or member not in servo_names for member in members):
-        raise ConfigError(f"motors.servo_groups.{name} contains an unknown servo.")
-    if len(set(members)) != len(members):
-        raise ConfigError(f"motors.servo_groups.{name} contains duplicate members.")
-
-
 def _validate_camera(data: dict[str, object]) -> None:
     """Validate camera resolution, frame rate, and recording paths."""
     camera = _child_table(data, "camera", "camera.camera")
     _validate_camera_resolution(camera)
     _integer(camera, "jpeg_quality", "camera.jpeg_quality", 1, 100)
     _integer(camera, "keyframe_interval", "camera.keyframe_interval", 1, 600)
-    _string(camera, "device_id", "camera.device_id", allow_empty=True)
+    device_id = _string(camera, "device_id", "camera.device_id", allow_empty=True).strip()
+    # The camera backend only auto-selects the first device for None, not for "".
+    camera["device_id"] = device_id or None
     _validate_camera_paths(camera)
 
 
@@ -407,12 +401,11 @@ def _validate_microphone(data: dict[str, object]) -> None:
     """Validate capture, USB, and LED ring configuration."""
     capture = _child_table(data, "capture", "microphone.capture")
     _integer(capture, "sample_rate_hz", "microphone.capture.sample_rate_hz", 1)
-    _integer(capture, "channel_count", "microphone.capture.channel_count", 1)
+    _integer(capture, "channel_count", "microphone.capture.channel_count", 5)
     _integer(capture, "block_size_frames", "microphone.capture.block_size_frames", 1)
     _string(capture, "device_name", "microphone.capture.device_name")
     usb = _child_table(data, "usb", "microphone.usb")
     _string(usb, "device_path", "microphone.usb.device_path")
-    _integer(usb, "timeout_ms", "microphone.usb.timeout_ms", 1)
     _validate_leds(_child_table(data, "led", "microphone.led"))
 
 
@@ -439,7 +432,7 @@ def _validate_vosk(vosk: dict[str, object]) -> None:
     _string(vosk, "german_model_name", "speech.vosk.german_model_name", allow_empty=True)
     english_path = _string(vosk, "english_model_path", "speech.vosk.english_model_path", allow_empty=True)
     german_path = _string(vosk, "german_model_path", "speech.vosk.german_model_path", allow_empty=True)
-    if vosk_enabled and (not english_path or not german_path):
+    if vosk_enabled and (not english_path.strip() or not german_path.strip()):
         raise ConfigError("Both Vosk model paths are required when speech.vosk.enabled is true.")
 
 
@@ -456,7 +449,7 @@ def _validate_speaker(speaker: dict[str, object]) -> None:
     """Validate text-to-speech output limits and default volume."""
     _integer(speaker, "default_volume_percent", "speech.speaker.default_volume_percent", 0, 100)
     _number(speaker, "synthesis_timeout_s", "speech.speaker.synthesis_timeout_s", 0.000001)
-    _integer(speaker, "max_text_length", "speech.speaker.max_text_length", 1)
+    _integer(speaker, "max_text_length", "speech.speaker.max_text_length", 1, 500)
 
 
 def _validate_tts(tts: dict[str, object], piper: dict[str, object]) -> None:
@@ -478,7 +471,6 @@ def _validate_display(data: dict[str, object]) -> None:
     """Validate display executable configuration."""
     display = _child_table(data, "display", "display.display")
     _string(display, "mpv_path", "display.mpv_path")
-    _boolean(display, "fullscreen", "display.fullscreen")
 
 
 def _validate_ai(data: dict[str, object]) -> None:
@@ -520,17 +512,6 @@ def _servo_names(data: dict[str, object]) -> Mapping[str, str]:
             raise ConfigError(f"motors.motor_mapping.{name}.ros_joint must be a string.")
         names[name] = joint
     return MappingProxyType(names)
-
-
-def _servo_groups(data: dict[str, object]) -> Mapping[str, tuple[str, ...]]:
-    """Build immutable servo groups from their validated TOML arrays."""
-    groups = _child_table(data, "servo_groups", "motors.servo_groups")
-    result: dict[str, tuple[str, ...]] = {}
-    for name, members in groups.items():
-        if not isinstance(members, list) or any(not isinstance(member, str) for member in members):
-            raise ConfigError(f"motors.servo_groups.{name} must be an array of servo names.")
-        result[name] = tuple(member for member in members if isinstance(member, str))
-    return MappingProxyType(result)
 
 
 def load_config(directory: str | Path | None = None) -> AppConfig:
@@ -575,7 +556,6 @@ def _build_config(config_dir: Path, files: dict[str, dict[str, object]], limits:
         motors=frozen_files["motors"],
         servo_limits=MappingProxyType(limits),
         servo_names=_servo_names(files["motors"]),
-        servo_groups=_servo_groups(files["motors"]),
         configured_servo_names=_configured_servo_names(files["motors"]),
         camera=frozen_files["camera"],
         microphone=frozen_files["microphone"],
@@ -589,59 +569,3 @@ def _build_config(config_dir: Path, files: dict[str, dict[str, object]], limits:
 def get_config() -> AppConfig:
     """Return the process-wide validated configuration instance."""
     return load_config()
-
-
-def _serialize_servo_limits(limits: Mapping[str, ServoLimit]) -> str:
-    """Serialize validated servo limits as deterministic TOML tables."""
-    lines: list[str] = []
-    for name, limit in sorted(limits.items()):
-        if not SERVO_NAME_PATTERN.fullmatch(name):
-            raise ConfigError(f"Invalid servo name: {name!r}.")
-        lines.extend(
-            (
-                f"[servo_limits.{name}]",
-                f"min_deg = {limit.min_deg}",
-                f"max_deg = {limit.max_deg}",
-                f"default_deg = {limit.default_deg}",
-                "",
-            )
-        )
-    return "\n".join(lines)
-
-
-def update_servo_limit(
-    name: str,
-    min_deg: int,
-    max_deg: int,
-    default_deg: int,
-    directory: str | Path | None = None,
-) -> ServoLimit:
-    """Validate and atomically persist one servo's limits in servo_limits.toml."""
-    config_dir = _config_directory(directory)
-    path = config_dir / "servo_limits.toml"
-    with _CONFIG_WRITE_LOCK:
-        limits = _validate_servo_limits(_read_toml(path))
-        if name not in limits:
-            raise ConfigError(f"Unknown servo name: {name!r}.")
-        candidate = _validate_servo_limits(
-            {
-                "servo_limits": {
-                    **{servo_name: vars(limit) for servo_name, limit in limits.items() if servo_name != name},
-                    name: {"min_deg": min_deg, "max_deg": max_deg, "default_deg": default_deg},
-                }
-            }
-        )
-        _atomic_write(path, _serialize_servo_limits(candidate))
-        get_config.cache_clear()
-        return candidate[name]
-
-
-def _atomic_write(path: Path, content: str) -> None:
-    """Replace a TOML file atomically using a temporary file in the same directory."""
-    with tempfile.TemporaryDirectory(dir=path.parent) as temporary_directory:
-        temporary_path = Path(temporary_directory) / path.name
-        with temporary_path.open("w", encoding="utf-8") as file:
-            file.write(content)
-            file.flush()
-            os.fsync(file.fileno())
-        temporary_path.replace(path)

@@ -1,0 +1,77 @@
+# Sample configuration template - replace placeholder values as needed.
+
+[tinkerforge]
+# Network hostname or IP address used to connect.
+host = "<HOST_OR_IP>"
+# Network port used for the connection.
+port = 0
+
+[relay]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Tinkerforge device UID.
+uid = "<DEVICE_UID>"
+# Dead-man or watchdog timeout in milliseconds.
+timeout_ms = 0
+# Hardware controller number.
+controller_number = 0
+
+[servo_controllers.1]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware device or controller implementation kind.
+kind = "<DEVICE_KIND>"
+# Human-readable hardware device type.
+device_type = "<DEVICE_TYPE>"
+# Tinkerforge device UID.
+uid = "<DEVICE_UID>"
+
+[servo_controllers.2]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware device or controller implementation kind.
+kind = "<DEVICE_KIND>"
+# Human-readable hardware device type.
+device_type = "<DEVICE_TYPE>"
+# Tinkerforge device UID.
+uid = "<DEVICE_UID>"
+
+[servo_controllers.3]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Hardware device or controller implementation kind.
+kind = "<DEVICE_KIND>"
+# Human-readable hardware device type.
+device_type = "<DEVICE_TYPE>"
+# Tinkerforge device UID.
+uid = "<DEVICE_UID>"
+
+[buttons.button_1]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Tinkerforge device UID.
+uid = "<DEVICE_UID>"
+# Physical position or side of the hardware component.
+position = "<POSITION>"
+# Hardware controller number.
+controller_number = 0
+
+[buttons.button_2]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Tinkerforge device UID.
+uid = "<DEVICE_UID>"
+# Physical position or side of the hardware component.
+position = "<POSITION>"
+# Hardware controller number.
+controller_number = 0
+
+[buttons.button_3]
+# Whether this hardware or motor entry is configured.
+configured = false
+# Tinkerforge device UID.
+uid = "<DEVICE_UID>"
+# Physical position or side of the hardware component.
+position = "<POSITION>"
+# Hardware controller number.
+controller_number = 0

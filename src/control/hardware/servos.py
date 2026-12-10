@@ -7,21 +7,22 @@ Requirements:
     This module does not install dependencies or start the motor backend.
 
 Usage:
-    The numbers below are illustrative, NOT measured safe robot limits::
+    ``RobotController`` loads the validated limits from ``servo_limits.toml``::
 
-        with ServoController() as controller:
-            head = controller["head_turn"]
-            head.set_limits(-10.0, 10.0)  # Replace with measured safe limits.
+        from control.controller import RobotController
+
+        with RobotController() as controller:
+            head = controller.servos["head_turn"]
             angle_deg = head.get_position()
             current_ma = head.get_current()
             head.move(0.0)
-            controller["head_tilt"].set_limits(-5.0, 5.0)
-            controller.move_many({"head_turn": 5.0, "head_tilt": 0.0})
+            controller.servos.move_many({"head_turn": 5.0, "head_tilt": 0.0})
 
 Safety:
-    All physical servos start WITHOUT limits and cannot move until set_limits()
-    has been called. Limits are held in memory only; a future configuration
-    loader can use the setters. Cerebra seed limits are deliberately not used.
+    ``RobotController`` supplies validated limits from ``servo_limits.toml`` at
+    startup. Direct ``ServoController`` callers must supply their own limits;
+    a servo without limits cannot move. ``set_limits()`` adjusts limits in memory
+    only and does not write TOML. Cerebra seed limits are deliberately not used.
     Limits do not guarantee collision avoidance. No relay, torque or speed
     settings are changed. Closing the adapter is NOT an emergency stop.
     Current diagnostics at WARN level are logged as errors; they do not stop
@@ -50,8 +51,6 @@ Execution:
     messages can be older. Partial joint messages update only included joints.
     Missing/stale feedback raises TimeoutError, never a fabricated zero.
     There is no service-position fallback.
-    Finger groups expand to the five stretch joints, excluding opposition.
-    Read individual fingers for positions/currents; groups have no single value.
 """
 
 from __future__ import annotations
@@ -74,13 +73,6 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.task import Future
 from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectoryPoint
-
-from control.config import get_config
-
-SERVO_NAMES: Mapping[str, str] = get_config().servo_names
-SERVO_GROUPS: Mapping[str, tuple[str, ...]] = get_config().servo_groups
-_CONFIGURED_SERVO_NAMES: frozenset[str] = get_config().configured_servo_names
-
 
 _MOVE_TIMEOUT = "ROS operation timed out; a submitted move may still execute."
 _CURRENT_WARNING_INTERVAL_S = 30.0
@@ -112,11 +104,11 @@ def _positive(value: float, label: str) -> float:
 
 
 class Servo:
-    """Represent a named servo or command-only finger group owned by a controller."""
+    """Represent a named servo owned by a controller."""
 
     def __init__(self, controller: ServoController, name: str) -> None:
         """Bind to an existing controller; reject unknown logical names."""
-        controller._targets(name)
+        controller._require_known(name)
         self._controller = controller
         self._name = name
 
@@ -130,37 +122,33 @@ class Servo:
         self._controller.move_many({self._name: angle_deg})
 
     def get_position(self) -> float:
-        """Return fresh measured degrees, or raise TimeoutError; groups cannot be read."""
+        """Return fresh measured degrees, or raise TimeoutError."""
         return self._controller._get_feedback(self._name, current=False)
 
     def get_current(self) -> float:
-        """Return fresh backend-reported current magnitude (nominally mA), or raise TimeoutError; groups cannot be read."""
+        """Return fresh backend-reported current magnitude (nominally mA), or raise TimeoutError."""
         return self._controller._get_feedback(self._name, current=True)
 
     def get_limits(self) -> tuple[float, float] | None:
-        """Return inclusive degree limits, or None if unset.
-
-        For groups, return the intersection of member limits; raise ServoError
-        if configured member ranges have no common target.
-        """
+        """Return inclusive degree limits, or None if unset."""
         return self._controller._get_limits(self._name)
 
     def set_limits(self, min_deg: float, max_deg: float) -> None:
-        """Set measured inclusive degree limits in memory.
+        """Set measured inclusive degree limits in memory, replacing the previous limits.
 
-        A servo's limits are replaced. A group never widens member limits: each
-        member keeps the intersection with its existing limits; if any member
-        has no overlap, ValueError is raised and nothing changes.
         Reject inverted/non-finite limits. This neither moves motors nor changes
         backend settings. The caller must supply physically verified limits.
         """
-        self._controller._set_limits(self._name, min_deg, max_deg)
+        self._controller.set_limits(self._name, min_deg, max_deg)
 
 
 class ServoController:
     """Own synchronous ROS communication and servo objects.
 
     Args:
+        servo_names: Mapping of logical names to ROS joint names.
+        configured_servo_names: Physical servos enabled by the validated configuration.
+        limits: Initial degree ranges for configured physical servos.
         timeout_s: Maximum wait for feedback or a complete service transaction.
         max_age_s: Maximum local age of a cached feedback value.
 
@@ -169,11 +157,20 @@ class ServoController:
         ImportError: A required ROS package is missing (at module import).
     """
 
-    def __init__(self, *, timeout_s: float = 4.0, max_age_s: float = 1.0) -> None:
+    def __init__(
+        self,
+        *,
+        servo_names: Mapping[str, str],
+        configured_servo_names: frozenset[str],
+        limits: Mapping[str, tuple[float, float]],
+        timeout_s: float = 4.0,
+        max_age_s: float = 1.0,
+    ) -> None:
         """Create a private ROS context; do not send commands or enable power."""
-        self._timeout_s = _positive(timeout_s, "timeout_s")
-        self._max_age_s = _positive(max_age_s, "max_age_s")
-        self._init_state()
+        self._servo_names = dict(servo_names)
+        self._configured_servo_names = frozenset(configured_servo_names)
+        self._timeout_s, self._max_age_s = _positive(timeout_s, "timeout_s"), _positive(max_age_s, "max_age_s")
+        self._init_state(limits)
         with ExitStack() as resources:
             self._open_ros(resources)
             self._subscribe()
@@ -182,7 +179,7 @@ class ServoController:
         # The executor thread is a daemon, so release ROS cleanly at exit if close() was never called.
         atexit.register(self.close)
 
-    def _init_state(self) -> None:
+    def _init_state(self, limits: Mapping[str, tuple[float, float]]) -> None:
         """Initialize synchronization and feedback state before starting ROS."""
         self._lock = RLock()
         self._feedback_changed = Condition()
@@ -190,9 +187,7 @@ class ServoController:
         self._thread: Thread | None = None
         self._executor_error: Exception | None = None
         self._closed = False
-        self._limits: dict[str, tuple[float, float]] = {
-            name: (float(limit.min_deg), float(limit.max_deg)) for name, limit in get_config().servo_limits.items() if name in _CONFIGURED_SERVO_NAMES
-        }
+        self._limits = {name: (float(lower), float(upper)) for name, (lower, upper) in limits.items()}
         self._positions: dict[str, tuple[float, float]] = {}
         self._currents: dict[str, tuple[float, float]] = {}
         self._current_warnings: dict[str, float] = {}
@@ -213,7 +208,7 @@ class ServoController:
         """Subscribe to position and current feedback."""
         self._node.create_subscription(JointState, "/joint_states", self._on_positions, qos_profile_sensor_data)
         # Current is published per motor in bursts; retain more than one full cycle.
-        current_qos = QoSProfile(depth=2 * len(SERVO_NAMES), reliability=ReliabilityPolicy.BEST_EFFORT)
+        current_qos = QoSProfile(depth=2 * len(self._servo_names), reliability=ReliabilityPolicy.BEST_EFFORT)
         self._node.create_subscription(DiagnosticStatus, "/motor_current", self._on_current, current_qos)
 
     def _start_executor(self) -> None:
@@ -281,97 +276,64 @@ class ServoController:
             if self._executor_error is not None:
                 raise ServoError("The servo ROS executor failed.") from self._executor_error
 
-    @staticmethod
-    def _targets(name: str) -> tuple[str, ...]:
-        """Resolve a logical name to physical servo names."""
-        if name in SERVO_GROUPS:
-            return SERVO_GROUPS[name]
-        if name not in SERVO_NAMES:
+    def _require_known(self, name: str) -> None:
+        """Raise KeyError for a logical name that is not a configured servo name."""
+        if name not in self._servo_names:
             raise KeyError(f"Unknown logical servo name: {name!r}")
-        return (name,)
 
-    def _set_limits(self, name: str, min_deg: float, max_deg: float) -> None:
-        """Validate and store degree limits; groups only narrow member limits, atomically."""
+    def set_limits(self, name: str, min_deg: float, max_deg: float) -> None:
+        """Validate and store degree limits for one servo."""
         lower = _finite(min_deg, "min_deg")
         upper = _finite(max_deg, "max_deg")
         if lower > upper:
             raise ValueError("min_deg must not exceed max_deg.")
         with self._lock:
             self._ensure_open()
-            self._limits.update(self._limit_updates(name, lower, upper))
-
-    def _limit_updates(self, name: str, lower: float, upper: float) -> dict[str, tuple[float, float]]:
-        """Compute all new limits before storing any, so a rejected group update changes nothing."""
-        targets = self._targets(name)
-        if missing := set(targets) - _CONFIGURED_SERVO_NAMES:
-            raise ServoError(f"Configure hardware mappings before setting limits for {sorted(missing)}.")
-        if name not in SERVO_GROUPS:
-            return {name: (lower, upper)}
-        return {target: self._narrowed(target, lower, upper) for target in targets}
-
-    def _narrowed(self, target: str, lower: float, upper: float) -> tuple[float, float]:
-        """Intersect new group limits with a member's existing limits so a group never widens them."""
-        existing = self._limits.get(target)
-        if existing is None:
-            return lower, upper
-        narrowed = (max(lower, existing[0]), min(upper, existing[1]))
-        if narrowed[0] > narrowed[1]:
-            raise ValueError(f"{target}: limits {(lower, upper)} do not overlap existing limits {existing}.")
-        return narrowed
+            self._require_known(name)
+            if name not in self._configured_servo_names:
+                raise ServoError(f"Configure the hardware mapping before setting limits for {name!r}.")
+            self._limits[name] = (lower, upper)
 
     def _get_limits(self, name: str) -> tuple[float, float] | None:
-        """Return the common degree limits, or None if any are unset."""
+        """Return the degree limits, or None if unset."""
         with self._lock:
             self._ensure_open()
-            limits = [self._limits.get(target) for target in self._targets(name)]
-            if any(limit is None for limit in limits):
-                return None
-            lower = max(limit[0] for limit in limits if limit is not None)
-            upper = min(limit[1] for limit in limits if limit is not None)
-            if lower > upper:
-                raise ServoError(f"No common limits for {name!r}.")
-            return lower, upper
+            self._require_known(name)
+            return self._limits.get(name)
 
     def move_many(self, targets_deg: Mapping[str, float]) -> None:
         """Submit all targets in one trajectory point, after validating the whole batch.
 
         Args:
-            targets_deg: Logical servo/group names mapped to absolute degrees.
+            targets_deg: Logical servo names mapped to absolute degrees.
 
         Raises:
             TypeError: targets_deg is not a mapping.
             KeyError: A logical name is unknown.
-            ValueError: Targets are empty, invalid, overlapping or outside limits.
+            ValueError: Targets are empty, invalid or outside limits.
             ServoError: Limits are unset, the controller is closed or ROS rejects
                 the command. Backend rejection can still mean partial execution.
             TimeoutError: Discovery/response timed out; execution is then unknown.
         """
         with self._lock:
             self._ensure_open()
-            targets = self._expand_targets(targets_deg)
+            targets = self._validated_targets(targets_deg)
             request = self._make_request(targets)
             self._send(request)
 
-    def _expand_targets(self, targets_deg: Mapping[str, float]) -> dict[str, float]:
-        """Expand groups and validate every target before sending."""
+    def _validated_targets(self, targets_deg: Mapping[str, float]) -> dict[str, float]:
+        """Validate every target before sending."""
         if not isinstance(targets_deg, Mapping):
             raise TypeError("targets_deg must be a mapping of servo names to degrees.")
         if not targets_deg:
             raise ValueError("At least one target is required.")
-        expanded: dict[str, float] = {}
+        validated: dict[str, float] = {}
         for name, angle in targets_deg.items():
-            self._expand_one(expanded, name, angle)
-        return expanded
-
-    def _expand_one(self, expanded: dict[str, float], name: str, angle: float) -> None:
-        """Add one servo or group to a batch after checking its members."""
-        physical = self._targets(name)
-        value = _finite(angle, f"{name} angle_deg")
-        for target in physical:
-            if target in expanded:
-                raise ValueError(f"Overlapping targets for {target!r}.")
-            self._validate_target(target, value)
-            expanded[target] = value
+            self._require_known(name)
+            value = _finite(angle, f"{name} angle_deg")
+            self._validate_target(name, value)
+            validated[name] = value
+        return validated
 
     def _validate_target(self, name: str, angle_deg: float) -> None:
         """Reject targets without configured limits or outside their range."""
@@ -381,12 +343,11 @@ class ServoController:
         if not limits[0] <= angle_deg <= limits[1]:
             raise ValueError(f"{name}: {angle_deg} degrees is outside {limits}.")
 
-    @staticmethod
-    def _make_request(targets: Mapping[str, float]) -> ApplyJointTrajectory.Request:
+    def _make_request(self, targets: Mapping[str, float]) -> ApplyJointTrajectory.Request:
         """Build a single-point trajectory with ROS names and radians."""
         request = ApplyJointTrajectory.Request()
         point = JointTrajectoryPoint()
-        request.joint_trajectory.joint_names = [SERVO_NAMES[name] for name in targets]
+        request.joint_trajectory.joint_names = [self._servo_names[name] for name in targets]
         point.positions = [radians(angle) for angle in targets.values()]
         request.joint_trajectory.points = [point]
         return request
@@ -460,11 +421,9 @@ class ServoController:
         """
         with self._lock:
             self._ensure_open()
-            self._targets(name)
-            if name in SERVO_GROUPS:
-                raise ValueError("Finger groups have no single measurement; read individual fingers.")
+            self._require_known(name)
         cache = self._currents if current else self._positions
-        return self._wait_feedback(cache, SERVO_NAMES[name])
+        return self._wait_feedback(cache, self._servo_names[name])
 
     def _wait_feedback(self, cache: dict[str, tuple[float, float]], motor_name: str) -> float:
         """Wait for recently processed feedback or raise TimeoutError."""
@@ -488,7 +447,7 @@ class ServoController:
             else:
                 received = monotonic()
                 for name, angle_rad in zip(message.name, message.position, strict=True):
-                    if name in SERVO_NAMES.values():
+                    if name in self._servo_names.values():
                         self._store_position(name, angle_rad, received)
             self._feedback_changed.notify_all()
 
@@ -503,7 +462,7 @@ class ServoController:
 
     def _on_current(self, message: DiagnosticStatus) -> None:
         """Cache valid motor current and log invalid feedback."""
-        if message.name not in SERVO_NAMES.values():
+        if message.name not in self._servo_names.values():
             return
         with self._feedback_changed:
             self._currents.pop(message.name, None)
