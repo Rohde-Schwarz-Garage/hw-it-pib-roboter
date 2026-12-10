@@ -34,7 +34,7 @@ FULL_SCALE: float = 32768.0
 MIN_DBFS: float = -120.0
 LED_COUNT: int = 12
 MAX_LED_BRIGHTNESS: int = 31
-_LIVE_AUDIO_QUEUE_BLOCKS: int = 32
+_LIVE_AUDIO_QUEUE_BLOCKS: int = 128
 
 # bmRequestType: direction bit 7, vendor type 0x40, device recipient 0x00.
 _REQUEST_TYPE_OUT: int = 0x40
