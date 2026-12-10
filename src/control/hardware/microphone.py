@@ -17,10 +17,13 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from queue import Empty, Full, Queue
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import sounddevice as sd
+
+if TYPE_CHECKING:
+    from control.hardware.stt.vosk_speech_to_text import VoskSpeechToText as VoskSpeechToText
 
 DEFAULT_DEVICE_PATH: str = "/dev/respeaker"
 USB_TIMEOUT_MS: int = 8000
@@ -500,6 +503,14 @@ class Utterance:
     language: str
 
 
+@dataclass(frozen=True)
+class CapturedAudio:
+    """Audio samples with optional speech activity sampled at capture time."""
+
+    samples: np.ndarray
+    voice_active: bool | None = None
+
+
 class StreamingSpeechToText(SpeechToText, ABC):
     """Speech-to-text engine that supports live, utterance-segmented recognition and WAV files.
 
@@ -515,6 +526,19 @@ class StreamingSpeechToText(SpeechToText, ABC):
     @abstractmethod
     def start_session(self, sample_rate_hz: int, language: Language) -> None:
         """Start a new live recognition session in the selected language."""
+
+    def start_microphone_session(self, sample_rate_hz: int, language: Language, is_voice_active: Callable[[], bool]) -> bool:
+        """Start recognition and return whether capture must restart after initialization."""
+        self.start_session(sample_rate_hz, language)
+        return False
+
+    def capture_audio(self, audio: np.ndarray) -> CapturedAudio:
+        """Attach any adapter-specific metadata on the audio capture thread."""
+        return CapturedAudio(audio)
+
+    def accept_captured_audio(self, audio: CapturedAudio) -> None:
+        """Process captured audio on the recognition thread."""
+        self.accept_audio(audio.samples)
 
     @abstractmethod
     def accept_audio(self, audio: np.ndarray) -> None:
@@ -817,15 +841,17 @@ UtteranceCallback = Callable[[Utterance], None]
 class _LiveSession:
     """Queue captured audio for a separate recognition worker."""
 
-    def __init__(self, engine: StreamingSpeechToText, stream: AudioStream, on_utterance: UtteranceCallback | None) -> None:
+    def __init__(self, engine: StreamingSpeechToText, stream: AudioStream, on_utterance: UtteranceCallback | None) -> None:  # noqa: PLR0915
         self.engine: StreamingSpeechToText = engine
         self._stream: AudioStream = stream
         self._on_utterance: UtteranceCallback | None = on_utterance
         self._error: Exception | None = None
         self._error_lock: threading.Lock = threading.Lock()
-        self._blocks: Queue[np.ndarray] = Queue(maxsize=_LIVE_AUDIO_QUEUE_BLOCKS)
+        self._blocks: Queue[CapturedAudio] = Queue(maxsize=_LIVE_AUDIO_QUEUE_BLOCKS)
+        self._queue_full_since: float | None = None
         self._finish_requested: threading.Event = threading.Event()
         self._cancel_requested: threading.Event = threading.Event()
+        self._last_progress: float = 0.0
         self._worker: threading.Thread | None = None
         self._cancel_lock: threading.Lock = threading.Lock()
         self._engine_cancelled: bool = False
@@ -846,9 +872,39 @@ class _LiveSession:
         if self._finish_requested.is_set():
             return
         try:
+            captured = self.engine.capture_audio(audio)
+        except Exception as error:
+            self._fail(error)
+            return
+        self._enqueue_block(captured)
+
+    def _enqueue_block(self, audio: CapturedAudio) -> None:
+        try:
             self._blocks.put_nowait(audio)
         except Full:
-            _logger.warning("Live transcription audio queue is full; dropping incoming audio block.")
+            self._handle_full_queue(audio)
+        else:
+            self._queue_full_since = None
+
+    def _handle_full_queue(self, audio: CapturedAudio) -> None:
+        now = time.monotonic()
+        if self._queue_full_since is None:
+            self._queue_full_since = now
+            _logger.warning("Live transcription audio queue is full; dropping incoming audio until space becomes available.")
+        elif now - self._queue_full_since >= 1.0:
+            dropped = self._discard_queued_audio()
+            self._blocks.put_nowait(audio)
+            self._queue_full_since = None
+            _logger.warning("Live transcription audio queue was full for one second; discarded %d queued blocks to accept fresh audio.", dropped)
+
+    def _discard_queued_audio(self) -> int:
+        dropped = 0
+        while True:
+            try:
+                self._blocks.get_nowait()
+            except Empty:
+                return dropped
+            dropped += 1
 
     def request_cancel(self) -> None:
         """Discard queued audio and cancel the engine when the worker exits."""
@@ -856,11 +912,28 @@ class _LiveSession:
         self._finish_requested.set()
 
     def finish_input(self) -> None:
-        """Drain captured audio and wait for the worker to exit."""
+        """Drain captured audio, allowing up to five seconds without a completed block."""
         if threading.current_thread() is self._worker:
             raise MicrophoneError("Cannot finish live transcription from its utterance callback.")
         self._finish_requested.set()
-        self.wait(timeout_s=5.0)
+        worker = self._worker
+        if worker is not None and worker.ident is not None:
+            self._wait_for_drain(worker)
+
+    def _wait_for_drain(self, worker: threading.Thread) -> None:
+        deadline = time.monotonic() + 5.0
+        worker.join(timeout=5.0)
+        while worker.is_alive():
+            deadline = self._drain_deadline(deadline)
+            _logger.warning("Waiting for live transcription to finish; %d audio blocks remain queued.", self._blocks.qsize())
+            worker.join(timeout=min(5.0, max(0.0, deadline - time.monotonic())))
+
+    def _drain_deadline(self, deadline: float) -> float:
+        with self._error_lock:
+            deadline = max(deadline, self._last_progress + 5.0)
+        if time.monotonic() >= deadline:
+            raise MicrophoneError("Live transcription worker made no progress for 5.0 s.")
+        return deadline
 
     def wait(self, timeout_s: float = 2.0) -> None:
         """Wait for the worker, unless called by the worker itself."""
@@ -897,8 +970,10 @@ class _LiveSession:
                 block = self._blocks.get(timeout=0.05)
             except Empty:
                 continue
-            self.engine.accept_audio(block)
+            self.engine.accept_captured_audio(block)
             self._deliver_finished_utterances()
+            with self._error_lock:
+                self._last_progress = time.monotonic()
 
     def _fail(self, error: Exception) -> None:
         with self._error_lock:
@@ -1071,7 +1146,8 @@ class Microphone:
     ) -> None:
         """Start live transcription of the processed channel in the selected language.
 
-        The Vosk engine is created lazily from the model paths unless a streaming engine was configured.
+        Vosk uses two worker processes and segments speech after one second of silence or ten
+        seconds of audio. Other configured engines keep their own streaming behavior.
 
         Args:
             english_model_path: Vosk English model directory; required only if no engine is configured.
@@ -1096,7 +1172,7 @@ class Microphone:
         """Return the provisional text of the utterance currently being spoken.
 
         Raises:
-            MicrophoneError: If no session is active or it failed, e.g. because the device was unplugged.
+            MicrophoneError: If no session is active, it failed, or parallel recognition does not support partial text.
         """
         session = self._require_live_session()
         self._raise_if_live_failed(session, require_running=True)
@@ -1271,7 +1347,7 @@ class Microphone:
     def _create_vosk_speech_to_text(english_model_path: Path, german_model_path: Path) -> StreamingSpeechToText:
         """Import and construct the bilingual Vosk engine, mapping every failure to ``MicrophoneError``."""
         try:
-            from control.hardware.vosk_speech_to_text import VoskSpeechToText
+            from control.hardware.stt.vosk_speech_to_text import VoskSpeechToText
         except ImportError as error:
             raise MicrophoneError("Vosk speech recognition is not installed.") from error
         try:
@@ -1283,9 +1359,12 @@ class Microphone:
 
     def _start_live_session(self, session: _LiveSession, language: Language) -> None:
         """Start the engine session and feed it from the audio stream, rolling back fully on failure."""
-        session.engine.start_session(self._backend.config.sample_rate_hz, language)
+        restart_capture = session.engine.start_microphone_session(self._backend.config.sample_rate_hz, language, self._tuning.is_voice_active)
         self._live_session = session
         try:
+            if restart_capture:
+                self._backend.close()
+                self._backend.open()
             session.start()
             self.start_listening(session.accept_block)
         except BaseException:
@@ -1352,3 +1431,12 @@ class Microphone:
             raise MicrophoneError("A live transcription session is already active.")
         if self._stream.is_running:
             raise MicrophoneError("Stop listening before recording; the audio stream is in use.")
+
+
+def __getattr__(name: str) -> type[StreamingSpeechToText]:
+    """Expose the optional Vosk adapter lazily to avoid circular imports."""
+    if name == "VoskSpeechToText":
+        from control.hardware.stt.vosk_speech_to_text import VoskSpeechToText
+
+        return VoskSpeechToText
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -7,13 +7,17 @@ import logging
 import threading
 import wave
 from collections import deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from vosk import KaldiRecognizer, Model
 
-from control.hardware.microphone import Language, MicrophoneError, StreamingSpeechToText, Utterance
+from control.hardware.microphone import CapturedAudio, Language, MicrophoneError, StreamingSpeechToText, Utterance
+
+if TYPE_CHECKING:
+    from control.hardware.stt.parallel_vosk import ParallelVoskSession
 
 _WAV_CHUNK_FRAMES: int = 8000
 _logger: logging.Logger = logging.getLogger(__name__)
@@ -22,7 +26,8 @@ _logger: logging.Logger = logging.getLogger(__name__)
 class VoskSpeechToText(StreamingSpeechToText):
     """Recognize English and German utterances with two local Vosk models.
 
-    Live sessions use one explicitly selected language. One-shot transcription uses both models;
+    Microphone sessions recognize silence-delimited utterances in two processes; direct streaming
+    sessions use one selected-language recognizer. One-shot transcription uses both models;
     when either detects an endpoint, both are finalized and the more confident result is selected.
     All methods are thread-safe.
     """
@@ -43,6 +48,9 @@ class VoskSpeechToText(StreamingSpeechToText):
         if max_pending_utterances <= 0:
             raise ValueError(f"max_pending_utterances must be positive, got {max_pending_utterances}.")
         self._models: dict[Language, Model] = {"en": _load_model(english_model_path), "de": _load_model(german_model_path)}
+        self._model_paths: dict[Language, Path] = {"en": Path(english_model_path), "de": Path(german_model_path)}
+        self._parallel: ParallelVoskSession | None = None
+        self._max_pending_utterances = max_pending_utterances
         self._recognizers: dict[Language, KaldiRecognizer] = {}
         self._pending_utterances: deque[Utterance] = deque(maxlen=max_pending_utterances)
         self._detected_language: Language | None = None
@@ -116,7 +124,38 @@ class VoskSpeechToText(StreamingSpeechToText):
             MicrophoneError: If no session is active.
         """
         with self._lock:
-            self._accept_audio(audio)
+            if self._parallel is not None:
+                _validate_audio(audio)
+                self._parallel.accept_audio(audio)
+            else:
+                self._accept_audio(audio)
+
+    def start_microphone_session(self, sample_rate_hz: int, language: Language, is_voice_active: Callable[[], bool]) -> bool:
+        """Load two selected-language workers and request fresh capture after startup."""
+        from control.hardware.stt.parallel_vosk import ParallelVoskSession
+
+        if language not in ("en", "de") or sample_rate_hz <= 0:
+            raise ValueError("Microphone recognition requires a positive sample rate and language 'en' or 'de'.")
+        with self._lock:
+            self._ensure_idle()
+            self._parallel = ParallelVoskSession(self._model_paths[language], sample_rate_hz, language, is_voice_active, self._max_pending_utterances)
+            self._pending_utterances.clear()
+            self._detected_language = None
+            return True
+
+    def capture_audio(self, audio: np.ndarray) -> CapturedAudio:
+        """Sample the hardware VAD beside its audio block, before queueing."""
+        parallel = self._parallel
+        return CapturedAudio(audio, parallel.is_voice_active()) if parallel is not None else CapturedAudio(audio)
+
+    def accept_captured_audio(self, audio: CapturedAudio) -> None:
+        """Segment microphone audio using its capture-time hardware VAD flag."""
+        with self._lock:
+            if self._parallel is not None:
+                _validate_audio(audio.samples)
+                self._parallel.accept_audio(audio.samples, audio.voice_active)
+            else:
+                self._accept_audio(audio.samples)
 
     def get_partial_text(self) -> str:
         """Return the provisional text of the utterance currently being spoken.
@@ -128,6 +167,8 @@ class VoskSpeechToText(StreamingSpeechToText):
             MicrophoneError: If no session is active.
         """
         with self._lock:
+            if self._parallel is not None:
+                raise MicrophoneError("Partial transcripts are unavailable in parallel microphone recognition; use pop_live_utterances().")
             self._require_session()
             partials = {language: _partial_text(recognizer) for language, recognizer in self._recognizers.items()}
             return partials[self._pick_language({language: len(text.split()) for language, text in partials.items()})]
@@ -135,6 +176,10 @@ class VoskSpeechToText(StreamingSpeechToText):
     def pop_final_utterances(self) -> list[Utterance]:
         """Remove and return all finished utterances, oldest first; empty if there are none."""
         with self._lock:
+            if self._parallel is not None:
+                utterances = self._parallel.pop_utterances()
+                self._detected_language = self._parallel.detected_language
+                return utterances
             utterances = list(self._pending_utterances)
             self._pending_utterances.clear()
             return utterances
@@ -149,17 +194,34 @@ class VoskSpeechToText(StreamingSpeechToText):
             MicrophoneError: If no session is active.
         """
         with self._lock:
+            if self._parallel is not None:
+                return self._finish_parallel()
             return self._finish_session()
+
+    def _finish_parallel(self) -> str:
+        parallel = self._parallel
+        if parallel is None:
+            raise MicrophoneError("No parallel Vosk session is active.")
+        try:
+            return parallel.finish()
+        finally:
+            self._detected_language = parallel.detected_language
+            self._parallel = None
 
     def cancel_session(self) -> None:
         """Discard the active session and its pending utterances; does nothing if none is active."""
         with self._lock:
-            self._reset_session()
+            try:
+                if self._parallel is not None:
+                    self._parallel.cancel()
+            finally:
+                self._parallel = None
+                self._reset_session()
 
     def get_detected_language(self) -> str | None:
         """Return the language of the latest utterance, or ``None`` if nothing was recognized."""
         with self._lock:
-            return self._detected_language
+            return self._parallel.detected_language if self._parallel is not None else self._detected_language
 
     def _transcribe_chunks(self, sample_rate_hz: int, chunks: Iterable[np.ndarray]) -> str:
         """Run a complete one-shot session; any failure ends it so the engine stays usable."""
@@ -175,8 +237,7 @@ class VoskSpeechToText(StreamingSpeechToText):
 
     def _start_session(self, sample_rate_hz: int, language: Language | None = None) -> None:
         """Create fresh recognizers; the caller holds the lock."""
-        if self._recognizers:
-            raise MicrophoneError("A Vosk recognition session is already active.")
+        self._ensure_idle()
         if sample_rate_hz <= 0:
             raise ValueError(f"sample_rate_hz must be positive, got {sample_rate_hz}.")
         self._recognizers = {
@@ -186,6 +247,10 @@ class VoskSpeechToText(StreamingSpeechToText):
         }
         self._pending_utterances.clear()
         self._detected_language = None
+
+    def _ensure_idle(self) -> None:
+        if self._recognizers or self._parallel is not None:
+            raise MicrophoneError("A Vosk recognition session is already active.")
 
     def _accept_audio(self, audio: np.ndarray) -> None:
         """Feed the active recognizers; the caller holds the lock."""
