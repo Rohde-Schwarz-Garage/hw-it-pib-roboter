@@ -1,78 +1,96 @@
-# pib Robot
+# 🤖 pib 4 Education · Robot Control
 
-Repair and extension of a pib robot with a unified programming interface.
+Python drivers for the [pib 4 Education](https://pib.rocks/education/) humanoid robot, with a simulator for trying out robot behavior before connecting hardware.
 
-## 🎯 Project Goal
+**Where to find the code:** `main` contains this project overview. The drivers, simulator, and developer documentation are on the `dev` branch.
 
-The goal is a humanoid robot that can interact with people through speech, movements, and audiovisual output. A central control system and a Python interface are intended to enable the development of custom applications.
+## 🎯 Why this project exists
 
-## ⚙️ Planned Features
+The project started with repairing a pib 4 Education and checking its basic functions on the robot. The goal is to make it possible to write interactions in Python that combine speech, gestures, sound, and visual feedback. For example, an application could listen for a button press, acknowledge it on the display, and speak a response without needing to know which USB device, ROS service, or audio backend handles each step.
 
-- **Movement:** Control servos for gestures and other movement sequences precisely.
-- **Interaction:** Capture and respond to input via buttons and speech.
-- **Audio:** Process and output speech and other sounds using a microphone and speakers, respectively.
-- **Display:** Show information and visual content on the screen.
-- **Extensions:** Integrate camera functions and optional external AI services in the future.
+## 📋 Project status
 
-## 📋 Project Status
+| Area | Where things stand on `dev` |
+| --- | --- |
+| **Physical robot** | Repairs and initial functional checks have been carried out. Python adapters are available for the seven devices below. Device behavior and limits still need to be verified on each physical setup. |
+| **Development without hardware** | `SimulatedRobot` brings simulated devices together in one Python object. The test suite exercises interactions, invalid commands, relay timeouts, and concurrent operations. |
+| **Application interface** | On the physical robot, applications still import individual drivers. A shared control service, robot-wide motion authorization, and HTTP routes are planned, not implemented yet. |
 
-- **Repair:** Repairs and basic functional tests of the robot have been carried out.
-- **API:** Planning and implementation of the new interface are underway.
-- **Evaluation:** Available interfaces and device capabilities are being examined on the robot.
+## 🚀 Quick start · No robot needed
 
-## 🏗️ Planned Architecture
+From the repository root, use Python 3.12 or newer to run the simulation tests. No ROS, Docker, or hardware drivers are needed.
 
-- **Control service:** A central service consolidates access to the hardware.
-- **Applications:** A Python library and, in the future, a web interface use the central control system.
-- **Hardware integration:** ROS 2 is planned for servos and buttons; audio and camera are to be connected via available robot interfaces.
-- **Development:** The control system should be testable without hardware and extensible with additional functionality.
+```sh
+git switch dev
+python src/test_simulated.py
+```
 
-## 🔒 Safety
+**What you’ll see:** `[SIM]` messages in the terminal and `OK` when the suite passes. The scenarios check that a button press captures one photo, an invalid joint target leaves the entire pose unchanged, and an expired relay timer blocks the next move. No physical devices are activated.
 
-- **Protective measures:** Movement limits, a central software stop, and securing network access are planned.
-- **Hardware tests:** Tests are conducted under supervision. A software stop is no substitute for hardware safety measures.
-- **Privacy:** Audio and image data should only be transmitted externally with explicit consent.
+### Try an interaction yourself
 
-## 🔗 Official Information on pib 4 Advanced
-- [Download overview for pib 4 Advanced](https://files.pib.rocks/v4/advanced/)
+Start `python` from the `src` directory and paste this example. The simulated button changes the LED and triggers a greeting. Pressing it again while it is held does not fire a second event.
 
+```python
+from control.hardware.simulated import SimulatedRobot
 
+robot = SimulatedRobot()
 
-# German Version
-# pib-Roboter
+def greet(pressed):
+    if pressed:
+        robot.button.set_color(0, 120, 255)
+        robot.speaker.say("Hello from pib!")
+    else:
+        robot.button.turn_off()
 
-Instandsetzung und Erweiterung eines pib-Roboters mit einer einheitlichen Programmierschnittstelle.
+robot.button.on_state_changed(greet)
+robot.button.press()    # Prints: [SIM] Speaker: Hello from pib!
+robot.button.release()
+```
 
-## 🎯 Projektziel
+The simulated speaker prints text rather than producing sound. Simulated cameras and microphones can use fixture bytes, which lets you check what an application does with a frame or recording without capturing anyone.
 
-Ziel ist ein menschenähnlicher Roboter, der über Sprache, Bewegungen und audiovisuelle Ausgaben mit Menschen interagieren kann. Eine zentrale Steuerung und eine Python-Schnittstelle sollen die Entwicklung eigener Anwendungen ermöglichen.
+## ⚙️ Hardware at a glance
 
-## ⚙️ Geplanter Funktionsumfang
+| Device | Physical adapter capabilities |
+| --- | --- |
+| Servos | Send single- or multi-joint targets through ROS 2; read position and current feedback. |
+| Motor power relay | Switch the motor supply through a Tinkerforge relay Bricklet with a hardware timer. |
+| RGB button | Read presses and releases and set the LED color through Tinkerforge. |
+| Camera | Capture JPEG snapshots and record H.264 video from the OAK-D Lite USB camera. |
+| Microphone | Record audio from the ReSpeaker array and transcribe speech with local Vosk models. |
+| Speaker | Play WAV files and synthesize speech with eSpeak NG or Piper. |
+| Display | Show images, play video, and handle touch input. |
 
-- **Bewegung:** Servos für Gesten und andere Bewegungsabläufe gezielt ansteuern.
-- **Interaktion:** Eingaben über Knöpfe und Sprache erfassen und darauf reagieren.
-- **Audio:** Sprache und andere Töne über Mikrofon und Lautsprecher verarbeiten beziehungsweise ausgeben.
-- **Anzeige:** Informationen und visuelle Inhalte auf dem Bildschirm darstellen.
-- **Erweiterungen:** Perspektivisch Kamerafunktionen und optionale externe KI-Dienste einbinden.
+On `dev`, `docs/pib-hardware.md` lists methods and prerequisites for each device. `docs/simulation-commands.md` covers the subset available through `SimulatedRobot`, which uses test data and console output instead of live images and sound.
 
-## 📋 Projektstand
+### Moving from simulation to a physical device
 
-- **Instandsetzung:** Reparatur und grundlegende Funktionstests des Roboters wurden durchgeführt.
-- **API:** Planung und Implementierung der neuen Schnittstelle laufen.
-- **Prüfung:** Verfügbare Schnittstellen und Gerätefähigkeiten werden am Roboter untersucht.
+- **Servos:** The servo adapter needs the robot's ROS 2 environment, generated `datatypes`, and a reachable motor backend. One controller serves the individual joints; reading position feedback and submitting a target are separate operations.
+- **Button and motor relay:** These use Tinkerforge, not ROS 2. Supply the correct Bricklet UIDs and a connected `IPConnection`. The real button callback runs on a driver thread. If a button press should change the screen, queue the event and handle it on the display thread.
+- **Camera, audio, and screen:** The physical adapters need access to their respective devices. The OAK-D Lite cannot be held by two processes at once; offline speech recognition needs local Vosk models. Passing the simulator tests does not verify USB access, audio routing, or the physical display.
 
-## 🏗️ Geplante Architektur
+For development setup, including the upstream backend submodule and Python dependencies, see `CONTRIBUTING.md` on `dev`. The simulator quick start does not require that setup.
 
-- **Steuerungsdienst:** Ein zentraler Dienst bündelt den Zugriff auf die Hardware.
-- **Anwendungen:** Eine Python-Bibliothek und perspektivisch eine Web-Oberfläche nutzen die zentrale Steuerung.
-- **Hardwareanbindung:** ROS 2 ist für Servos und Knöpfe vorgesehen; Audio und Kamera sollen über verfügbare Roboterschnittstellen angebunden werden.
-- **Entwicklung:** Die Steuerung soll ohne Hardware testbar und um zusätzliche Funktionen erweiterbar sein.
+## 🏗️ Planned architecture
 
-## 🔒 Sicherheit
+**Today:** Python application → individual hardware adapters  
+**Goal:** Python application or web client → central control service → device adapters
 
-- **Schutzmaßnahmen:** Bewegungsgrenzen, ein zentraler Software-Stopp und die Absicherung der Netzwerkzugänge sind geplant.
-- **Hardwaretests:** Tests erfolgen unter Aufsicht. Ein Software-Stopp ersetzt keine hardwareseitigen Schutzmaßnahmen.
-- **Datenschutz:** Audio- und Bilddaten sollen nur mit ausdrücklicher Freigabe extern übertragen werden.
+The service is intended to own the devices, coordinate actions, and check motion authorization before dispatching a pose. For example, if motor power expires halfway through a gesture, the controller should discard the remaining poses rather than restoring power and continuing.
 
-## 🔗 Offizielle Informationen zu pib 4 Advanced
-- [Download-Übersicht für pib 4 Advanced](https://files.pib.rocks/v4/advanced/)
+The controller, service entry point, and HTTP routes are placeholders. Running the entry point does not start a service or expose terminal commands. A web interface and optional external AI services remain possible extensions, not prerequisites for using the drivers.
+
+## 🛡️ Before moving the robot
+
+> [!WARNING]
+> Configure **measured joint limits** on the actual robot and supervise hardware tests. Neither software limits nor the relay timer replace a hardware emergency stop.
+
+- **Motion:** An accepted command does not mean the joint reached its target.
+- **Power:** The relay reports its output state, not measured motor voltage. Its timer can switch the output off independently of the Python process; it cannot confirm that a moving arm has come to rest.
+- **Network access:** Access control and a central software stop are goals for the planned service. Do not rely on them as protections in the current driver-only setup.
+
+## 🔒 Audio and image privacy
+
+Keep captured audio and images local unless the people involved have explicitly agreed to external processing. Camera snapshots can stay in memory, and the microphone adapter supports local speech recognition. If an application adds a remote AI provider, that application must decide when data may leave the robot; there is no central consent mechanism today.
+
