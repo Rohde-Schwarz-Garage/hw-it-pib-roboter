@@ -17,13 +17,10 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from queue import Empty, Full, Queue
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 import numpy as np
 import sounddevice as sd
-
-if TYPE_CHECKING:
-    from control.hardware.stt.vosk_speech_to_text import VoskSpeechToText as VoskSpeechToText
 
 DEFAULT_DEVICE_PATH: str = "/dev/respeaker"
 USB_TIMEOUT_MS: int = 8000
@@ -1431,12 +1428,3 @@ class Microphone:
             raise MicrophoneError("A live transcription session is already active.")
         if self._stream.is_running:
             raise MicrophoneError("Stop listening before recording; the audio stream is in use.")
-
-
-def __getattr__(name: str) -> type[StreamingSpeechToText]:
-    """Expose the optional Vosk adapter lazily to avoid circular imports."""
-    if name == "VoskSpeechToText":
-        from control.hardware.stt.vosk_speech_to_text import VoskSpeechToText
-
-        return VoskSpeechToText
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
