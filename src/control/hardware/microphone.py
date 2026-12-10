@@ -16,6 +16,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
+from queue import Empty, Full, Queue
 from typing import Literal
 
 import numpy as np
@@ -33,6 +34,7 @@ FULL_SCALE: float = 32768.0
 MIN_DBFS: float = -120.0
 LED_COUNT: int = 12
 MAX_LED_BRIGHTNESS: int = 31
+_LIVE_AUDIO_QUEUE_BLOCKS: int = 32
 
 # bmRequestType: direction bit 7, vendor type 0x40, device recipient 0x00.
 _REQUEST_TYPE_OUT: int = 0x40
@@ -813,7 +815,7 @@ UtteranceCallback = Callable[[Utterance], None]
 
 
 class _LiveSession:
-    """Live transcription state; its ``accept_block`` runs on the reader thread and records the first engine failure."""
+    """Queue captured audio for a separate recognition worker."""
 
     def __init__(self, engine: StreamingSpeechToText, stream: AudioStream, on_utterance: UtteranceCallback | None) -> None:
         self.engine: StreamingSpeechToText = engine
@@ -821,6 +823,12 @@ class _LiveSession:
         self._on_utterance: UtteranceCallback | None = on_utterance
         self._error: Exception | None = None
         self._error_lock: threading.Lock = threading.Lock()
+        self._blocks: Queue[np.ndarray] = Queue(maxsize=_LIVE_AUDIO_QUEUE_BLOCKS)
+        self._finish_requested: threading.Event = threading.Event()
+        self._cancel_requested: threading.Event = threading.Event()
+        self._worker: threading.Thread | None = None
+        self._cancel_lock: threading.Lock = threading.Lock()
+        self._engine_cancelled: bool = False
 
     @property
     def error(self) -> Exception | None:
@@ -828,18 +836,80 @@ class _LiveSession:
         with self._error_lock:
             return self._error
 
+    def start(self) -> None:
+        """Start the recognition worker after the engine session is started."""
+        self._worker = threading.Thread(target=self._run, name="LiveTranscription", daemon=True)
+        self._worker.start()
+
     def accept_block(self, audio: np.ndarray) -> None:
-        """Feed one mono block, deliver finished utterances and stop the stream if the engine fails."""
-        if self.error is not None:
+        """Enqueue a mono block without blocking the audio reader."""
+        if self._finish_requested.is_set():
             return
         try:
-            self.engine.accept_audio(audio)
-            self._deliver_finished_utterances()
+            self._blocks.put_nowait(audio)
+        except Full:
+            self._fail(MicrophoneError("Live transcription audio queue is full; audio was lost."))
+
+    def request_cancel(self) -> None:
+        """Discard queued audio and cancel the engine when the worker exits."""
+        self._cancel_requested.set()
+        self._finish_requested.set()
+
+    def finish_input(self) -> None:
+        """Drain captured audio and wait for the worker to exit."""
+        if threading.current_thread() is self._worker:
+            raise MicrophoneError("Cannot finish live transcription from its utterance callback.")
+        self._finish_requested.set()
+        self.wait(timeout_s=5.0)
+
+    def wait(self, timeout_s: float = 2.0) -> None:
+        """Wait for the worker, unless called by the worker itself."""
+        worker = self._worker
+        if worker is threading.current_thread():
+            return
+        if worker is not None and worker.ident is not None:
+            worker.join(timeout_s)
+            if worker.is_alive():
+                raise MicrophoneError(f"Live transcription worker did not stop within {timeout_s:.1f} s.")
+        if self._cancel_requested.is_set():
+            self._cancel_engine()
+
+    def _run(self) -> None:
+        try:
+            self._process_blocks()
         except Exception as error:
-            _logger.error("Live transcription failed; stopping the audio stream.", exc_info=error)
-            with self._error_lock:
-                self._error = error
-            self._stream.stop()
+            self._fail(error)
+        finally:
+            if self._cancel_requested.is_set():
+                self._cancel_engine()
+
+    def _cancel_engine(self) -> None:
+        with self._cancel_lock:
+            if not self._engine_cancelled:
+                _cancel_quietly(self.engine)
+                self._engine_cancelled = True
+
+    def _process_blocks(self) -> None:
+        while not self._cancel_requested.is_set():
+            if self._finish_requested.is_set() and self._blocks.empty():
+                return
+            try:
+                block = self._blocks.get(timeout=0.05)
+            except Empty:
+                continue
+            self.engine.accept_audio(block)
+            self._deliver_finished_utterances()
+
+    def _fail(self, error: Exception) -> None:
+        with self._error_lock:
+            if self._error is not None:
+                return
+            self._error = error
+        _logger.error(
+            "Live transcription failed; stopping the audio stream: %s", error, exc_info=(type(error), error, error.__traceback__)
+        )
+        self.request_cancel()
+        self._stream.stop()
 
     def _deliver_finished_utterances(self) -> None:
         callback = self._on_utterance
@@ -1006,7 +1076,7 @@ class Microphone:
         Args:
             english_model_path: Vosk English model directory; required only if no engine is configured.
             german_model_path: Vosk German model directory; required only if no engine is configured.
-            on_utterance: Called with each finished utterance on the audio thread; it must return quickly.
+            on_utterance: Called with each finished utterance on the recognition worker; it must return quickly.
                 Its exceptions are logged and ignored. Without it, poll ``pop_live_utterances``.
             language: Language to recognize, either ``"en"`` or ``"de"``.
 
@@ -1216,6 +1286,7 @@ class Microphone:
         session.engine.start_session(self._backend.config.sample_rate_hz, language)
         self._live_session = session
         try:
+            session.start()
             self.start_listening(session.accept_block)
         except BaseException:
             self._cancel_live_transcription()
@@ -1240,18 +1311,22 @@ class Microphone:
         """Stop capture and finish the engine session, raising if audio was lost along the way."""
         self._raise_if_live_failed(session, require_running=True)
         self.stop_listening()
-        # The last block may have failed while the stream was stopping.
+        if self._stream.is_running:
+            raise MicrophoneError("The audio stream did not stop; live transcription cannot be finalized.")
+        session.finish_input()
         self._raise_if_live_failed(session, require_running=False)
         return session.engine.finish_session()
 
     def _cancel_live_transcription(self) -> None:
         """Stop streaming and discard the current live transcription session, if any; engine errors are only logged."""
         session, self._live_session = self._live_session, None
+        if session is not None:
+            session.request_cancel()
         try:
             self.stop_listening()
         finally:
             if session is not None:
-                _cancel_quietly(session.engine)
+                session.wait()
 
     def _turn_leds_off(self) -> None:
         """Turn the LEDs off, only logging failures since they must not prevent releasing the devices."""

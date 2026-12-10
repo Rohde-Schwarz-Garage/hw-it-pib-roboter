@@ -93,6 +93,8 @@ Each table lists public methods and attributes on an instance of the named class
 | `transcribe_wav(path, english_model_path=None, german_model_path=None)` | Transcribe an existing PCM WAV file. The microphone need not be open. |
 | `leds` | Access the device's `LedRing`. |
 
+Live transcription processes audio and invokes `on_utterance` on a separate worker thread. Keep callbacks fast and do not call `finish_live_transcription()` from a callback. Capture uses a bounded queue of 32 blocks (about two seconds with the default configuration); if it fills, the session fails and reports lost audio. A queue absorbs short delays but cannot compensate for recognition that is consistently slower than real time. Finishing drains queued audio before finalizing, with a five-second worker shutdown timeout.
+
 **LED ring:** Call these methods on `mic.leds`. `wakeup(direction_deg)` indicates a direction; `listen()`, `think()`, `speak()`, and `spin()` display patterns. `set_color(rgb)` takes **one RGB tuple** with values from 0 to 255. `set_brightness(brightness)` accepts 0 to 31. `off()` turns the ring off.
 
 ### Microphone configuration and lower-level interfaces
