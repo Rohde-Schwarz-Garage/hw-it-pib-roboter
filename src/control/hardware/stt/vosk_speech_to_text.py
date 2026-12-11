@@ -9,7 +9,7 @@ import wave
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from vosk import KaldiRecognizer, Model
@@ -26,27 +26,36 @@ _logger: logging.Logger = logging.getLogger(__name__)
 class VoskSpeechToText(StreamingSpeechToText):
     """Recognize English and German utterances with two local Vosk models.
 
-    Microphone sessions recognize silence-delimited utterances in two processes; direct streaming
+    Microphone sessions use either parallel segments or one streaming recognizer. Direct streaming
     sessions use one selected-language recognizer. One-shot transcription uses both models;
     when either detects an endpoint, both are finalized and the more confident result is selected.
     All methods are thread-safe.
     """
 
-    def __init__(self, english_model_path: Path, german_model_path: Path, max_pending_utterances: int = 256) -> None:
+    def __init__(
+        self,
+        english_model_path: Path,
+        german_model_path: Path,
+        max_pending_utterances: int = 256,
+        *,
+        mode: Literal["parallel", "streaming"] = "parallel",
+    ) -> None:
         """Load both local models; no network access or model download is attempted.
 
         Args:
             english_model_path: Directory of the English Vosk model.
             german_model_path: Directory of the German Vosk model.
             max_pending_utterances: Finished utterances kept until popped; the oldest are dropped beyond this.
+            mode: Microphone recognition mode: ``"parallel"`` or ``"streaming"``.
 
         Raises:
             FileNotFoundError: If a model directory does not exist.
             MicrophoneError: If Vosk cannot load a model from an existing directory.
-            ValueError: If ``max_pending_utterances`` is not positive.
+            ValueError: If ``max_pending_utterances`` is not positive or ``mode`` is unsupported.
         """
         if max_pending_utterances <= 0:
             raise ValueError(f"max_pending_utterances must be positive, got {max_pending_utterances}.")
+        self._mode = _validate_mode(mode)
         self._models: dict[Language, Model] = {"en": _load_model(english_model_path), "de": _load_model(german_model_path)}
         self._model_paths: dict[Language, Path] = {"en": Path(english_model_path), "de": Path(german_model_path)}
         self._parallel: ParallelVoskSession | None = None
@@ -131,7 +140,11 @@ class VoskSpeechToText(StreamingSpeechToText):
                 self._accept_audio(audio)
 
     def start_microphone_session(self, sample_rate_hz: int, language: Language, is_voice_active: Callable[[], bool]) -> bool:
-        """Load two selected-language workers and request fresh capture after startup."""
+        """Start the selected microphone mode; return whether capture must be restarted."""
+        if self._mode == "streaming":
+            self.start_session(sample_rate_hz, language)
+            return False
+
         from control.hardware.stt.parallel_vosk import ParallelVoskSession
 
         if language not in ("en", "de") or sample_rate_hz <= 0:
@@ -301,6 +314,12 @@ class VoskSpeechToText(StreamingSpeechToText):
         """Drop the recognizers and pending utterances."""
         self._recognizers = {}
         self._pending_utterances.clear()
+
+
+def _validate_mode(mode: Literal["parallel", "streaming"]) -> Literal["parallel", "streaming"]:
+    if mode not in ("parallel", "streaming"):
+        raise ValueError(f"Unsupported microphone recognition mode: {mode!r}; expected 'parallel' or 'streaming'.")
+    return mode
 
 
 def _load_model(path: Path) -> Model:

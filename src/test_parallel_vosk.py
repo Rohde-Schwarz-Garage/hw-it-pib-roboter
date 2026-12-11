@@ -7,6 +7,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import sys
+import threading
 import time
 import types
 import unittest
@@ -257,6 +258,82 @@ class ParallelVoskTests(unittest.TestCase):
             with self.assertRaisesRegex(MicrophoneError, "already active"):
                 engine.transcribe(np.zeros(10, dtype=np.int16), 16000)
             engine.cancel_session()
+
+    def test_microphone_streaming_mode_recognizes_blocks_without_processes(self) -> None:
+        """Streaming microphone sessions pass blocks to one recognizer and expose partials."""
+        with patch("control.hardware.stt.vosk_speech_to_text._load_model"):
+            engine = VoskSpeechToText(Path("en"), Path("de"), mode="streaming")
+        recognizer = MagicMock()
+        recognizer.AcceptWaveform.side_effect = [False, True]
+        recognizer.PartialResult.return_value = '{"partial": "hello"}'
+        recognizer.Result.return_value = '{"text": "hello there"}'
+        recognizer.FinalResult.return_value = '{"text": "goodbye"}'
+        with (
+            patch("control.hardware.stt.vosk_speech_to_text._create_recognizer", return_value=recognizer) as create,
+            patch("control.hardware.stt.parallel_vosk.ParallelVoskSession") as parallel,
+        ):
+            self.assertFalse(engine.start_microphone_session(16000, "de", lambda: False))
+            block = np.array([1, 2], dtype=np.int16)
+            engine.accept_captured_audio(engine.capture_audio(block))
+            self.assertEqual(engine.get_partial_text(), "hello")
+            engine.accept_captured_audio(engine.capture_audio(block))
+            self.assertEqual([utterance.text for utterance in engine.pop_final_utterances()], ["hello there"])
+            self.assertEqual(engine.finish_session(), "goodbye")
+            self.assertEqual(recognizer.AcceptWaveform.call_count, 2)
+            create.assert_called_once()
+            parallel.assert_not_called()
+
+    def test_invalid_microphone_mode_is_rejected_before_models_load(self) -> None:
+        """Reject invalid mode values without loading large models."""
+        with patch("control.hardware.stt.vosk_speech_to_text._load_model") as load:
+            with self.assertRaisesRegex(ValueError, "Unsupported microphone recognition mode"):
+                VoskSpeechToText(Path("en"), Path("de"), mode="invalid")  # type: ignore[arg-type]
+        load.assert_not_called()
+
+    def test_microphone_facade_streams_and_finishes_recognition(self) -> None:
+        """Public microphone calls use streaming mode without sampling VAD or starting a pool."""
+        with patch("control.hardware.stt.vosk_speech_to_text._load_model"):
+            engine = VoskSpeechToText(Path("en"), Path("de"), mode="streaming")
+        recognizer = MagicMock()
+        recognizer.AcceptWaveform.return_value = True
+        recognizer.Result.return_value = '{"text": "hello"}'
+        recognizer.FinalResult.return_value = '{"text": ""}'
+        backend = MagicMock(spec=AudioBackend)
+        backend.config = AudioConfig(channel_count=1)
+        release_read = threading.Event()
+        read_started = threading.Event()
+        self.addCleanup(release_read.set)
+
+        def read(_frames: int) -> np.ndarray:
+            read_started.set()
+            release_read.wait(2)
+            time.sleep(0.01)
+            return np.ones((1, 1), dtype=np.int16)
+
+        backend.read.side_effect = read
+        microphone = Microphone(backend=backend, speech_to_text=engine, usb_device=MagicMock(spec=ReSpeakerUsbDevice))
+        microphone._tuning = MagicMock()
+        with (
+            patch("control.hardware.stt.vosk_speech_to_text._create_recognizer", return_value=recognizer),
+            patch("control.hardware.stt.parallel_vosk.ParallelVoskSession") as parallel,
+        ):
+            microphone.open()
+            try:
+                microphone.start_live_transcription(language="de")
+                self.assertTrue(read_started.wait(1))
+                release_read.set()
+                deadline = time.monotonic() + 2
+                utterances = []
+                while not utterances and time.monotonic() < deadline:
+                    utterances = microphone.pop_live_utterances()
+                    time.sleep(0.01)
+                self.assertTrue(utterances)
+                self.assertTrue(all(utterance.text == "hello" for utterance in utterances))
+                microphone.finish_live_transcription()
+                parallel.assert_not_called()
+                microphone._tuning.is_voice_active.assert_not_called()
+            finally:
+                microphone.close()
 
 
 if __name__ == "__main__":
