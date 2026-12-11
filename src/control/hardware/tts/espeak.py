@@ -52,9 +52,7 @@ def _espeak_voice_known(voices: tuple[str, ...], language: str) -> bool:
     return base in voices
 
 
-def _run_espeak_command(
-    language: str, text: str, output_path: Path, cancel: Event | None, timeout_s: float
-) -> None:
+def _run_espeak_command(language: str, text: str, output_path: Path, cancel: Event | None, timeout_s: float) -> None:
     """Run the wrapper-generated WAV export command with cancellation and timeout checks."""
     command = espeakng.Speaker(voice=language).generate_command(text, export_path=str(output_path))
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -64,9 +62,7 @@ def _run_espeak_command(
         terminate_process(process)
 
 
-def _run_espeak_synthesis(
-    language: str, text: str, cancel: Event | None, timeout_s: float
-) -> tuple[int, int, bytes]:
+def _run_espeak_synthesis(language: str, text: str, cancel: Event | None, timeout_s: float) -> tuple[int, int, bytes]:
     """Run one WAV-exporting eSpeak command while its global state is locked."""
     runtime = _initialize_espeak()
     if not _espeak_voice_known(runtime.voices, language):

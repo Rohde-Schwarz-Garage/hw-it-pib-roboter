@@ -122,5 +122,6 @@ class RgbLedButton:
                 callback(state == BrickletRGBLEDButton.BUTTON_STATE_PRESSED)
             except Exception:
                 pass
+
         # TODO: Notlösung in bessere Lösung umwandeln
         self._device.register_callback(BrickletRGBLEDButton.CALLBACK_BUTTON_STATE_CHANGED, _handle_state)

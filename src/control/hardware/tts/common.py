@@ -91,9 +91,7 @@ def _validated_timeout(timeout_s: float) -> float:
     return timeout
 
 
-def wait_for_process(
-    process: subprocess.Popen[bytes], cancel: Event | None, timeout_s: float = SYNTHESIS_TIMEOUT_S
-) -> None:
+def wait_for_process(process: subprocess.Popen[bytes], cancel: Event | None, timeout_s: float = SYNTHESIS_TIMEOUT_S) -> None:
     """Wait for a speech process while honoring cancellation and the synthesis deadline."""
     deadline = monotonic() + _validated_timeout(timeout_s)
     while True:

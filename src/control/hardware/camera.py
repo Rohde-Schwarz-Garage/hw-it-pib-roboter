@@ -618,9 +618,7 @@ class Camera:
             ValueError: If ``path`` is combined with a specific directory or a timeout is invalid.
         """
         self._config: CameraConfig = config or CameraConfig()
-        self._snapshot_directory, self._recording_directory = _camera_directories(
-            path, snapshot_directory, recording_directory
-        )
+        self._snapshot_directory, self._recording_directory = _camera_directories(path, snapshot_directory, recording_directory)
         self._snapshot_timeout_s, self._usb_restart_timeout_s = (
             _positive_timeout("snapshot_timeout_s", snapshot_timeout_s),
             _positive_timeout("usb_restart_timeout_s", usb_restart_timeout_s),
