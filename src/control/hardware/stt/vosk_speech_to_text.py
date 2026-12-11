@@ -38,7 +38,7 @@ class VoskSpeechToText(StreamingSpeechToText):
         german_model_path: Path,
         max_pending_utterances: int = 256,
         *,
-        mode: Literal["parallel", "streaming"] = "parallel",
+        mode: Literal["parallel", "streaming"] = "streaming",
     ) -> None:
         """Load both local models; no network access or model download is attempted.
 
@@ -46,7 +46,7 @@ class VoskSpeechToText(StreamingSpeechToText):
             english_model_path: Directory of the English Vosk model.
             german_model_path: Directory of the German Vosk model.
             max_pending_utterances: Finished utterances kept until popped; the oldest are dropped beyond this.
-            mode: Microphone recognition mode: ``"parallel"`` or ``"streaming"``.
+            mode: Microphone recognition mode: ``"streaming"`` (default) or ``"parallel"``.
 
         Raises:
             FileNotFoundError: If a model directory does not exist.

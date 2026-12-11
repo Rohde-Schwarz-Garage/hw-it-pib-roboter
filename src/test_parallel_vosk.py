@@ -54,7 +54,7 @@ class ParallelVoskTests(unittest.TestCase):
 
     def _engine(self) -> VoskSpeechToText:
         with patch("control.hardware.stt.vosk_speech_to_text._load_model"):
-            return VoskSpeechToText(Path("en"), Path("de"))
+            return VoskSpeechToText(Path("en"), Path("de"), mode="parallel")
 
     def test_silence_does_not_create_utterances(self) -> None:
         """Only speech starts a segment; silence alone never submits work."""
@@ -221,7 +221,7 @@ class ParallelVoskTests(unittest.TestCase):
         pool_class.return_value.close.assert_called_once()
 
     def test_microphone_uses_parallel_session_and_capture_time_vad(self) -> None:
-        """Existing public calls select parallel Vosk and attach VAD before queueing."""
+        """Explicit parallel mode attaches VAD before queueing."""
         engine = self._engine()
         backend = MagicMock(spec=AudioBackend)
         backend.config = AudioConfig()
@@ -291,9 +291,9 @@ class ParallelVoskTests(unittest.TestCase):
         load.assert_not_called()
 
     def test_microphone_facade_streams_and_finishes_recognition(self) -> None:
-        """Public microphone calls use streaming mode without sampling VAD or starting a pool."""
+        """Default microphone calls stream without sampling VAD or starting a pool."""
         with patch("control.hardware.stt.vosk_speech_to_text._load_model"):
-            engine = VoskSpeechToText(Path("en"), Path("de"), mode="streaming")
+            engine = VoskSpeechToText(Path("en"), Path("de"))
         recognizer = MagicMock()
         recognizer.AcceptWaveform.return_value = True
         recognizer.Result.return_value = '{"text": "hello"}'
