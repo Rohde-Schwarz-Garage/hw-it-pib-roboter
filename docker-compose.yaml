@@ -134,6 +134,28 @@ services:
       - all
     depends_on:
       - ros-motors
+    devices:
+      - /dev/respeaker:/dev/respeaker
+      - /dev/snd:/dev/snd
+    device_cgroup_rules:
+      - "c 189:* rw"
+    cap_drop:
+      - MKNOD
+    group_add:
+      - ${PLUGDEV_GID}
+    networks:
+      - pib-network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      XDG_RUNTIME_DIR: ${XDG_RUNTIME_DIR}
+      PULSE_SERVER: "unix:${XDG_RUNTIME_DIR}/pulse/native"
+      WAYLAND_DISPLAY: ${WAYLAND_DISPLAY}
+    volumes:
+      - "/dev/pib-oak-usb:/dev/bus/usb:ro"
+      - "${XDG_RUNTIME_DIR}/pipewire-0:${XDG_RUNTIME_DIR}/pipewire-0"
+      - "${XDG_RUNTIME_DIR}/pulse/native:${XDG_RUNTIME_DIR}/pulse/native"
+      - "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY:$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
 
 volumes:
   programs:
