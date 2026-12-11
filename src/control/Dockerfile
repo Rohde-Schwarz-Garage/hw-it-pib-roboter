@@ -18,12 +18,6 @@ RUN source /opt/ros/$ROS_DISTRO/setup.bash && \
     cd /opt/pib-datatypes && \
     colcon build
 
-COPY . /hw-it-pib-roboter
-
-WORKDIR /hw-it-pib-roboter/
-
-RUN pip install -e . --break-system-package
-
 # install piper models:
 # - https://huggingface.co/rhasspy/piper-voices/tree/main/de/de_DE/thorsten/high
 # - https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ryan/high
@@ -47,6 +41,13 @@ RUN mkdir -p /opt/models/vosk && \
     unzip /opt/models/vosk/en-us_lgraph_0.22.zip -d /opt/models/vosk/ && \
     mv /opt/models/vosk/vosk-model-en-us-0.22-lgraph /opt/models/vosk/en-us_lgraph_0.22 && \
     rm /opt/models/vosk/en-us_lgraph_0.22.zip
+
+COPY . /hw-it-pib-roboter
+
+WORKDIR /hw-it-pib-roboter/
+
+RUN pip install -e . --break-system-package
+
 
 WORKDIR /hw-it-pib-roboter/src/control
 
